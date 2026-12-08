@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { connectLive } from '../utils/liveSocket';
 import { ScannerInput } from '../components/ScannerInput';
 import { HeaderActions } from '../components/HeaderActions';
 import { playErrorBeep, preloadErrorBeep } from '../utils/errorBeep';
 import { ScanBlockedPopup, BlockedScanInfo } from '../components/ScanBlockedPopup';
+import { useLabelFilter, countStatuses } from '../hooks/useLabelFilter';
+import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
 import { useCurrentTerm } from '../hooks/useCurrentTerm';
 import {
@@ -107,7 +110,6 @@ export const RegularAttendance: React.FC = () => {
   // Stage 2 (Live Session) states
   const [searchQuery, setSearchQuery] = useState('');
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
-  const [stats, setStats] = useState({ total: 0, present: 0, absent: 0, away: 0 });
   const [movementLog, setMovementLog] = useState<IMovementLog[]>([]);
   const [blockedPopup, setBlockedPopup] = useState<BlockedScanInfo | null>(null);
   
@@ -131,12 +133,12 @@ export const RegularAttendance: React.FC = () => {
         setSchedule(res.data.data);
         if (res.data.data.length > 0) {
           const first = res.data.data[0];
-          setSetupConfig({
-            year: first.year,
-            semester: first.semester,
-            section: first.section,
-            timetableId: first._id
-          });
+          // Keep the class already picked if it is still on today's timetable
+          setSetupConfig((prev) =>
+            res.data.data.some((s: ITimetable) => s._id === prev.timetableId)
+              ? prev
+              : { year: first.year, semester: first.semester, section: first.section, timetableId: first._id }
+          );
         }
       }
     } catch (err) {
@@ -157,14 +159,6 @@ export const RegularAttendance: React.FC = () => {
         const active = res.data.data;
         setSession(active);
         setMovementLog(buildMovementHistory(active.attendance));
-        // Initialize local stats from session data
-        let present = 0, absent = 0, away = 0;
-        active.attendance.forEach((r: any) => {
-          if (r.status === 'PRESENT') present++;
-          else if (r.status === 'ABSENT') absent++;
-          else if (r.status === 'AWAY') away++;
-        });
-        setStats({ total: active.totalStudents, present, absent, away });
         // Refreshed or reconnected mid-review: show the review again
         if (active.sessionStatus === 'ENDING') requestEndSession(active._id);
       } else {
@@ -182,10 +176,12 @@ export const RegularAttendance: React.FC = () => {
     checkActiveSession();
 
     // Persist a socket listener for global timetable updates
-    const socket = io();
+    const socket = connectLive();
     socket.on('timetableUpdated', () => {
       fetchTodaySchedule();
     });
+    // A class may have been added while this tab was in the background or offline
+    socket.io.on('reconnect', () => fetchTodaySchedule());
 
     return () => {
       socket.disconnect();
@@ -194,16 +190,13 @@ export const RegularAttendance: React.FC = () => {
 
   // Auto-update timetableId when filters change to select the first matching slot
   useEffect(() => {
-    const matched = schedule.find(
-      (s) =>
-        s.year === setupConfig.year &&
-        s.semester === setupConfig.semester &&
-        s.section === setupConfig.section
-    );
-    setSetupConfig((prev) => ({
-      ...prev,
-      timetableId: matched ? matched._id : ''
-    }));
+    setSetupConfig((prev) => {
+      const matches = schedule.filter(
+        (s) => s.year === prev.year && s.semester === prev.semester && s.section === prev.section
+      );
+      const keep = matches.some((s) => s._id === prev.timetableId);
+      return keep ? prev : { ...prev, timetableId: matches[0]?._id || '' };
+    });
   }, [setupConfig.year, setupConfig.semester, setupConfig.section, schedule]);
 
   // 2. Setup Socket.IO listener for active session
@@ -217,15 +210,12 @@ export const RegularAttendance: React.FC = () => {
     }
 
     // Connect to server socket proxy link
-    const socket = io();
+    const socket = connectLive();
     socketRef.current = socket;
 
-    // Rooms are lost when the connection drops, so join on every (re)connect
-    let hasConnected = false;
+    // Rooms are lost when the connection drops, so join on every (re)connect and then reload
     socket.on('connect', () => {
-      socket.emit('joinSession', session._id);
-      if (hasConnected) checkActiveSession(); // pick up anything missed while offline
-      hasConnected = true;
+      socket.emit('joinSession', session._id, () => checkActiveSession());
     });
 
     socket.on('studentScanned', (data: any) => {
@@ -256,23 +246,27 @@ export const RegularAttendance: React.FC = () => {
       }, 50);
     });
 
-    socket.on('statisticsUpdated', (statsData: any) => {
-      setStats(statsData);
-    });
-
     socket.on('movementUpdated', (moveData: any) => {
       setMovementLog((prev) => [moveData, ...prev]); // keep every entry of the session
     });
 
-    socket.on('sessionEnding', () => {
-      console.log('Session has entered ending review mode.');
-    });
+    // Another window may end, resume, close or delete this session
+    socket.on('sessionEnding', () => requestEndSession(session._id));
+    socket.on('sessionReopened', () => setShowReviewModal(false));
 
-    socket.on('sessionCompleted', () => {
-      toast.success('Attendance session has been completed.');
+    const leave = () => {
       setShowReviewModal(false);
+      setReviewDecisions({});
       setSession(null);
       fetchTodaySchedule();
+    };
+    socket.on('sessionCompleted', () => {
+      toast.success('Attendance session has been completed.', { id: 'session-closed' });
+      leave();
+    });
+    socket.on('sessionDeleted', () => {
+      toast.error('This session was deleted.', { id: 'session-closed' });
+      leave();
     });
 
     return () => {
@@ -305,12 +299,29 @@ export const RegularAttendance: React.FC = () => {
   const handleBarcodeProcess = async (barcode: string) => {
     if (!session) return;
     try {
-      await axios.post('/api/attendance/scan', {
+      const res = await axios.post('/api/attendance/scan', {
         sessionId: session._id,
         rollNumber: barcode
       });
+      // Show the result straight from the reply, in case the live connection is down
+      const saved = res.data.student;
+      setSession((prev) =>
+        prev && {
+          ...prev,
+          attendance: prev.attendance.map((s) =>
+            s.rollNumber === saved.rollNumber
+              ? { ...s, status: saved.status, scans: saved.scans, totalAwayMinutes: saved.totalAwayMinutes }
+              : s
+          )
+        }
+      );
     } catch (err: any) {
       const data = err.response?.data;
+      if (!err.response || err.response.status >= 500) {
+        playErrorBeep();
+        toast.error(`${barcode} was NOT recorded. Check the connection and scan again.`, { duration: 8000 });
+        return;
+      }
       if (err.response?.status === 403 && data?.reason === 'BLOCKLIST') {
         playErrorBeep();
         setBlockedPopup({ message: data.message, rollNumber: data.details?.rollNumber, studentName: data.details?.studentName });
@@ -328,22 +339,28 @@ export const RegularAttendance: React.FC = () => {
         return;
       }
       toast.error(data?.message || 'Invalid barcode scanner input.');
+      // The session may have been closed elsewhere
+      if (err.response.status === 400 || err.response.status === 404) checkActiveSession();
     }
   };
 
 
 
+  const [starting, setStarting] = useState(false);
   const handleStartSession = async () => {
+    setStarting(true);
     try {
       const res = await axios.post('/api/attendance/start', setupConfig);
       if (res.data.success) {
         toast.success('Attendance session started successfully!');
         setSession(res.data.data);
         setMovementLog([]);
-        setStats({ total: res.data.data.totalStudents, present: 0, absent: res.data.data.totalStudents, away: 0 });
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to start attendance session.');
+      checkActiveSession(); // e.g. already started in another window
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -354,20 +371,24 @@ export const RegularAttendance: React.FC = () => {
         if (res.data.needsReview) {
           setAwayStudents(res.data.awayStudents);
           // Initialize review decisions to PRESENT by default
-          const initialDecisions: any = {};
-          res.data.awayStudents.forEach((s: any) => {
-            initialDecisions[s.rollNumber] = defaultDecision(s.reason);
+          // Keep choices already made if the review is loaded again (e.g. after a reconnect)
+          setReviewDecisions((previous) => {
+            const next: { [roll: string]: 'PRESENT' | 'ABSENT' } = {};
+            res.data.awayStudents.forEach((s: any) => {
+              next[s.rollNumber] = previous[s.rollNumber] || defaultDecision(s.reason);
+            });
+            return next;
           });
-          setReviewDecisions(initialDecisions);
           setShowReviewModal(true);
         } else {
-          toast.success('Attendance session completed successfully!');
+          toast.success('Attendance session completed successfully!', { id: 'session-closed' });
           setSession(null);
           fetchTodaySchedule();
         }
       }
-    } catch (err) {
-      toast.error('Failed to end attendance session.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to end attendance session.');
+      if (err.response?.status === 400 || err.response?.status === 404) checkActiveSession();
     }
   };
 
@@ -381,6 +402,7 @@ export const RegularAttendance: React.FC = () => {
     try {
       await axios.post('/api/attendance/reopen', { sessionId: session._id });
       setShowReviewModal(false);
+      setReviewDecisions({});
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Could not resume scanning.');
     }
@@ -401,13 +423,14 @@ export const RegularAttendance: React.FC = () => {
         reviewDecisions: decisionsArray
       });
       if (res.data.success) {
-        toast.success('Attendance session finalized & locked.');
+        toast.success('Attendance session finalized & locked.', { id: 'session-closed' });
         setShowReviewModal(false);
         setSession(null);
         fetchTodaySchedule();
       }
-    } catch (err) {
-      toast.error('Failed to finalize session decisions.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to finalize session decisions.');
+      if (err.response?.status === 400 || err.response?.status === 404) checkActiveSession();
     }
   };
 
@@ -419,11 +442,16 @@ export const RegularAttendance: React.FC = () => {
   const preview = getSelectedPreview();
 
   // Filter students based on search string
-  const filteredStudents = session?.attendance.filter(
+  // Label filter: view only, scanning and ending the session still cover everyone
+  const labelFilter = useLabelFilter(session?._id, session?.attendance.map((s) => s.rollNumber) || []);
+  const labelledStudents = labelFilter.apply(session?.attendance || []);
+  const shownStats = countStatuses(labelledStudents);
+
+  const filteredStudents = labelledStudents.filter(
     (std) =>
       std.rollNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
       std.studentName.toLowerCase().includes(searchQuery.toLowerCase())
-  ) || [];
+  );
 
   return (
     <div className="h-full">
@@ -479,7 +507,7 @@ export const RegularAttendance: React.FC = () => {
 
             {loadingSchedule ? (
               <div className="p-6 text-center text-slate-500">Retrieving today's slots...</div>
-            ) : schedule.length === 0 ? (
+            ) : !schedule.some((s) => s.year === setupConfig.year && s.section === setupConfig.section && s.semester === setupConfig.semester) ? (
               <div className="p-6 bg-red-50 border border-red-200 rounded-lg text-xs font-semibold text-pvpsit-danger text-center">
                 No classes scheduled for today matching these filters.
               </div>
@@ -528,7 +556,7 @@ export const RegularAttendance: React.FC = () => {
 
             <button
               onClick={handleStartSession}
-              disabled={loadingSchedule || schedule.length === 0}
+              disabled={loadingSchedule || starting || !setupConfig.timetableId}
               className="w-full py-3 bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:bg-blue-300 flex items-center justify-center"
             >
               <Play className="w-4 h-4 mr-2" />
@@ -581,20 +609,20 @@ export const RegularAttendance: React.FC = () => {
           {/* Stats Bar */}
           <div className="grid grid-cols-4 gap-4">
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Roster Count</span>
-              <span className="text-2xl font-bold text-pvpsit-dark mt-1">{stats.total}</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase">{labelFilter.active ? 'Filtered Count' : 'Roster Count'}</span>
+              <span className="text-2xl font-bold text-pvpsit-dark mt-1">{shownStats.total}</span>
             </div>
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-success">
               <span className="text-[10px] font-bold text-pvpsit-success uppercase">Present</span>
-              <span className="text-2xl font-bold text-pvpsit-success mt-1">{stats.present}</span>
+              <span className="text-2xl font-bold text-pvpsit-success mt-1">{shownStats.present}</span>
             </div>
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-danger">
               <span className="text-[10px] font-bold text-pvpsit-danger uppercase">Absent</span>
-              <span className="text-2xl font-bold text-pvpsit-danger mt-1">{stats.absent}</span>
+              <span className="text-2xl font-bold text-pvpsit-danger mt-1">{shownStats.absent}</span>
             </div>
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-warning">
               <span className="text-[10px] font-bold text-pvpsit-warning uppercase">Away</span>
-              <span className="text-2xl font-bold text-pvpsit-warning mt-1">{stats.away}</span>
+              <span className="text-2xl font-bold text-pvpsit-warning mt-1">{shownStats.away}</span>
             </div>
           </div>
 
@@ -620,6 +648,15 @@ export const RegularAttendance: React.FC = () => {
                   <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-slate-400" />
                 </div>
               </div>
+
+              <LabelFilterBar
+                options={labelFilter.options}
+                selected={labelFilter.selected}
+                onToggle={labelFilter.toggle}
+                onClear={labelFilter.clear}
+                counts={shownStats}
+                rosterSize={session.attendance.length}
+              />
 
               <div className="flex-1 overflow-auto">
                 <table className="w-full text-left border-collapse text-xs">
@@ -649,7 +686,10 @@ export const RegularAttendance: React.FC = () => {
                           }`}
                         >
                           <td className="px-4 py-3 font-semibold text-pvpsit-dark">{std.rollNumber}</td>
-                          <td className="px-4 py-3 font-medium">{std.studentName}</td>
+                          <td className="px-4 py-3 font-medium">
+                            {std.studentName}
+                            <LabelBadges labels={labelFilter.badgesFor(std.rollNumber)} />
+                          </td>
                           <td className="px-4 py-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                               std.status === 'PRESENT'
@@ -742,7 +782,10 @@ export const RegularAttendance: React.FC = () => {
                     {awayStudents.map((std) => (
                       <tr key={std.rollNumber}>
                         <td className="px-4 py-3 font-semibold text-pvpsit-dark">{std.rollNumber}</td>
-                        <td className="px-4 py-3 font-medium">{std.studentName}</td>
+                        <td className="px-4 py-3 font-medium">
+                            {std.studentName}
+                            <LabelBadges labels={labelFilter.badgesFor(std.rollNumber)} />
+                          </td>
                         <td className="px-4 py-3">{reviewDetail(std)}</td>
                         <td className="px-4 py-3 text-right space-x-3">
                           <label className="inline-flex items-center cursor-pointer">

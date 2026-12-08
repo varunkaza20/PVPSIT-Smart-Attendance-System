@@ -2,6 +2,18 @@ import { MIN_PASSWORD_LENGTH } from '../config/env';
 import { Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
 import XLSX from 'xlsx';
+import { User } from '../models/User';
+import { Subject } from '../models/Subject';
+import { Laboratory } from '../models/Laboratory';
+import { Timetable } from '../models/Timetable';
+import { badRequest, escapeRegex, readText } from '../utils/input';
+import { readFacultyDetails, readSubject, readLaboratory } from '../services/adminRules';
+import { readTimetableSlot } from '../services/timetableRules';
+import { closeOpenSessions } from '../services/closeOpenSessions';
+import { syncStudentNames } from '../services/studentSync';
+import { readFirstSheet } from '../utils/spreadsheet';
+import { TermService } from '../services/TermService';
+import { withLock } from '../utils/keyedLock';
 import { UserRepository } from '../repositories/UserRepository';
 import { StudentRepository } from '../repositories/StudentRepository';
 import { SubjectRepository } from '../repositories/SubjectRepository';
@@ -10,6 +22,7 @@ import { TimetableRepository } from '../repositories/TimetableRepository';
 import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { ioEmitter } from '../socket/socket';
+import { LabelService } from '../services/LabelService';
 import { StudentImportService } from '../services/StudentImportService';
 
 export class AdminController {
@@ -33,38 +46,44 @@ export class AdminController {
 
   createFaculty = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { employeeId, firstName, lastName, email, phone, password, department, designation, role } = req.body;
-
-      const existingUser = await this.userRepo.findByEmployeeId(employeeId);
-      if (existingUser) {
-        const err: CustomError = new Error('User with this Employee ID already exists.');
-        err.statusCode = 400;
-        throw err;
-      }
-
+      const { password } = req.body;
+      const details = readFacultyDetails(req.body, false);
       if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-        const err: CustomError = new Error(`Password is required and must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-        err.statusCode = 400;
-        throw err;
+        throw badRequest(`Password is required and must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       }
-      const hashedPassword = await bcrypt.hash(password, 10);
-      const user = await this.userRepo.create({
-        employeeId,
-        firstName,
-        lastName,
-        email,
-        phone,
-        password: hashedPassword,
-        role: role || 'FACULTY',
-        department,
-        designation,
+
+      const existing = await User.findOne({ employeeId: details.employeeId });
+      if (existing?.isActive) throw badRequest('User with this Employee ID already exists.');
+
+      const emailOwner = await User.findOne({ email: new RegExp(`^${escapeRegex(details.email!)}$`, 'i') });
+      if (emailOwner && String(emailOwner._id) !== String(existing?._id || '')) {
+        throw badRequest(
+          emailOwner.isActive
+            ? 'Another user already has this email.'
+            : `This email belongs to a removed account. Add it with Employee ID ${emailOwner.employeeId} to restore it.`,
+          409
+        );
+      }
+
+      // Adding a removed Employee ID again restores that account, so its past sessions stay linked
+      const user = existing || new User();
+      user.set({
+        ...details,
+        phone: details.phone,
+        password: await bcrypt.hash(password, 10),
+        role: details.role || 'FACULTY',
         isActive: true
       });
+      await user.save();
+      if (existing) ioEmitter.emitTimetableUpdated();
 
+      const { password: _hash, ...data } = user.toObject();
       return res.status(201).json({
         success: true,
-        message: `${role === 'ADMIN' ? 'Administrator' : 'Faculty'} created successfully.`,
-        data: user
+        message: existing
+          ? 'The removed account has been restored with these details.'
+          : `${data.role === 'ADMIN' ? 'Administrator' : 'Faculty'} created successfully.`,
+        data
       });
     } catch (error) {
       next(error);
@@ -74,26 +93,32 @@ export class AdminController {
   updateFaculty = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const data = { ...req.body };
-      
-      // If updating password, hash it
-      if (data.password) {
-        data.password = await bcrypt.hash(data.password, 10);
-      } else {
-        delete data.password;
+      const changes: any = readFacultyDetails(req.body, true);
+      const { password } = req.body;
+      if (password) {
+        if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+          throw badRequest(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+        }
+        changes.password = await bcrypt.hash(password, 10);
       }
 
-      const updated = await this.userRepo.update(id, data);
-      if (!updated) {
-        const err: CustomError = new Error('Faculty not found.');
-        err.statusCode = 404;
-        throw err;
+      const user = await User.findById(id);
+      if (!user || !user.isActive) throw badRequest('Faculty not found.', 404);
+      const roleChanged = changes.role !== undefined && changes.role !== user.role;
+      if (roleChanged && id === req.user?.userId) {
+        throw badRequest('You cannot change your own role.');
       }
 
+      user.set(changes);
+      await user.save(); // also rebuilds the full name
+      if (roleChanged) ioEmitter.disconnectUser(id);
+      ioEmitter.emitTimetableUpdated();
+
+      const { password: _hash, ...data } = user.toObject();
       return res.status(200).json({
         success: true,
         message: 'Faculty updated successfully.',
-        data: updated
+        data
       });
     } catch (error) {
       next(error);
@@ -103,19 +128,19 @@ export class AdminController {
   deleteFaculty = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      
+
       if (id === req.user?.userId) {
-        const err: CustomError = new Error('You cannot deactivate your own administrator account.');
-        err.statusCode = 400;
-        throw err;
+        throw badRequest('You cannot deactivate your own administrator account.');
       }
 
       const deleted = await this.userRepo.softDelete(id);
-      if (!deleted) {
-        const err: CustomError = new Error('User not found.');
-        err.statusCode = 404;
-        throw err;
-      }
+      if (!deleted) throw badRequest('User not found.', 404);
+
+      // Nobody else can run their open sessions, so close them (still editable in View Attendance)
+      await closeOpenSessions(id);
+      ioEmitter.disconnectUser(id);
+      ioEmitter.emitTimetableUpdated();
+
       return res.status(200).json({
         success: true,
         message: 'User deactivated successfully.'
@@ -142,6 +167,8 @@ export class AdminController {
 
   updateStudent = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
+      // An edit saved in the middle of "Move to next semester" would be half overwritten
+      await new TermService().assertNotChanging();
       const { id } = req.params;
       const changes: any = {};
       for (const key of ['firstName', 'lastName', 'section', 'department', 'regulation', 'year', 'semester']) {
@@ -157,16 +184,24 @@ export class AdminController {
         err.statusCode = 400;
         throw err;
       }
+      if (changes.section !== undefined) changes.section = readText(changes.section, 'Section').toUpperCase();
+      if (changes.firstName !== undefined) changes.firstName = readText(changes.firstName, 'First name');
+      if (changes.lastName !== undefined) changes.lastName = String(changes.lastName ?? '').trim();
+      if (req.body.labels !== undefined) changes.labels = await new LabelService().resolveForStudent(req.body.labels);
       const existing = await this.studentRepo.findById(id);
-      if (existing && (changes.firstName !== undefined || changes.lastName !== undefined)) {
-        changes.fullName = `${changes.firstName ?? existing.firstName} ${changes.lastName ?? existing.lastName}`.trim();
-      }
+      if (!existing) throw badRequest('Student not found.', 404);
+      // Older imports stored the word "Name" as the surname of single-name students
+      const placeholder = existing.lastName === 'Name' && !/\bName$/i.test(existing.fullName);
+      if (placeholder && changes.lastName === 'Name') changes.lastName = '';
+      const firstName = changes.firstName ?? existing.firstName;
+      const lastName = changes.lastName ?? (placeholder ? '' : existing.lastName);
+      const renamed =
+        firstName !== existing.firstName || (changes.lastName !== undefined && changes.lastName !== (placeholder ? '' : existing.lastName));
+      if (renamed) changes.fullName = `${firstName} ${lastName}`.trim();
+
       const updated = await this.studentRepo.update(id, changes);
-      if (!updated) {
-        const err: CustomError = new Error('Student not found.');
-        err.statusCode = 404;
-        throw err;
-      }
+      if (!updated) throw badRequest('Student not found.', 404);
+      if (renamed) await syncStudentNames([{ rollNumber: existing.rollNumber, from: existing.fullName, to: changes.fullName }]);
       return res.status(200).json({
         success: true,
         message: 'Student updated successfully.',
@@ -211,9 +246,7 @@ export class AdminController {
         throw err;
       }
 
-      const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
-      const sheetName = workbook.SheetNames[0];
-      const sheet = workbook.Sheets[sheetName];
+      const sheet = readFirstSheet(req.file.buffer);
       const rows = XLSX.utils.sheet_to_json<any>(sheet);
 
       let skipped = 0;
@@ -223,7 +256,7 @@ export class AdminController {
       for (const row of rows) {
         const rollNumber = String(row['Roll_Number'] || row['Roll Number'] || row['rollNumber'] || row['RollNo'] || '').trim().toUpperCase();
         const studentName = String(row['Name'] || row['Student Name'] || row['studentName'] || '').trim();
-        const section = String(row['Section'] || row['section'] || 'A').trim().toUpperCase();
+        const section = String(row['Section'] || row['section'] || '').trim().toUpperCase();
 
         if (!rollNumber || !studentName || !section) {
           skipped++;
@@ -234,7 +267,7 @@ export class AdminController {
         // Split name into first and last
         const nameParts = studentName.split(' ');
         const firstName = nameParts[0] || 'Student';
-        const lastName = nameParts.slice(1).join(' ') || 'Name';
+        const lastName = nameParts.slice(1).join(' ');
 
         studentRecords.push({
           rollNumber,
@@ -275,7 +308,7 @@ export class AdminController {
         throw err;
       }
 
-      const result = await this.studentImport.importStudents(studentRecords);
+      const result = await this.studentImport.importStudents(studentRecords, { keepExisting: true });
 
       return res.status(200).json({
         success: true,
@@ -299,26 +332,15 @@ export class AdminController {
 
   createSubject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { subjectCode, subjectName, shortName, year, semester, department, isLaboratory, credits } = req.body;
-      
-      const existing = await this.subjectRepo.findByCode(subjectCode);
-      if (existing) {
-        const err: CustomError = new Error('Subject with this Code already exists.');
-        err.statusCode = 400;
-        throw err;
-      }
+      const details = readSubject(req.body, false);
+      const existing = await this.subjectRepo.findByCode(details.subjectCode!);
+      if (existing?.isActive) throw badRequest('Subject with this Code already exists.');
 
-      const subject = await this.subjectRepo.create({
-        subjectCode,
-        subjectName,
-        shortName,
-        year: Number(year),
-        semester: Number(semester),
-        department,
-        isLaboratory: Boolean(isLaboratory),
-        credits: Number(credits),
-        isActive: true
-      });
+      // A removed code can be used again; its timetable and past sessions stay linked
+      const subject = existing || new Subject();
+      subject.set({ ...details, isLaboratory: Boolean(details.isLaboratory), isActive: true });
+      await subject.save();
+      ioEmitter.emitTimetableUpdated();
 
       return res.status(201).json({ success: true, message: 'Subject created.', data: subject });
     } catch (error) {
@@ -328,14 +350,12 @@ export class AdminController {
 
   updateSubject = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
-      const updated = await this.subjectRepo.update(id, req.body);
-      if (!updated) {
-        const err: CustomError = new Error('Subject not found.');
-        err.statusCode = 404;
-        throw err;
-      }
-      return res.status(200).json({ success: true, message: 'Subject updated.', data: updated });
+      const subject = await this.subjectRepo.findById(req.params.id);
+      if (!subject) throw badRequest('Subject not found.', 404);
+      subject.set(readSubject(req.body, true));
+      await subject.save();
+      ioEmitter.emitTimetableUpdated();
+      return res.status(200).json({ success: true, message: 'Subject updated.', data: subject });
     } catch (error) {
       next(error);
     }
@@ -350,6 +370,7 @@ export class AdminController {
         err.statusCode = 404;
         throw err;
       }
+      ioEmitter.emitTimetableUpdated();
       return res.status(200).json({ success: true, message: 'Subject deactivated successfully.' });
     } catch (error) {
       next(error);
@@ -368,23 +389,14 @@ export class AdminController {
 
   createLaboratory = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { laboratoryCode, laboratoryName, building, floor, capacity } = req.body;
+      const details = readLaboratory(req.body, false);
+      const existing = await this.labRepo.findByCode(details.laboratoryCode!);
+      if (existing?.isActive) throw badRequest('Laboratory with this Code already exists.');
 
-      const existing = await this.labRepo.findByCode(laboratoryCode);
-      if (existing) {
-        const err: CustomError = new Error('Laboratory with this Code already exists.');
-        err.statusCode = 400;
-        throw err;
-      }
-
-      const lab = await this.labRepo.create({
-        laboratoryCode,
-        laboratoryName,
-        building,
-        floor,
-        capacity: Number(capacity),
-        isActive: true
-      });
+      const lab = existing || new Laboratory();
+      lab.set({ ...details, isActive: true });
+      await lab.save();
+      ioEmitter.emitTimetableUpdated();
 
       return res.status(201).json({ success: true, message: 'Laboratory created.', data: lab });
     } catch (error) {
@@ -394,14 +406,12 @@ export class AdminController {
 
   updateLaboratory = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
-      const updated = await this.labRepo.update(id, req.body);
-      if (!updated) {
-        const err: CustomError = new Error('Laboratory not found.');
-        err.statusCode = 404;
-        throw err;
-      }
-      return res.status(200).json({ success: true, message: 'Laboratory updated.', data: updated });
+      const lab = await this.labRepo.findById(req.params.id);
+      if (!lab) throw badRequest('Laboratory not found.', 404);
+      lab.set(readLaboratory(req.body, true));
+      await lab.save();
+      ioEmitter.emitTimetableUpdated();
+      return res.status(200).json({ success: true, message: 'Laboratory updated.', data: lab });
     } catch (error) {
       next(error);
     }
@@ -434,7 +444,8 @@ export class AdminController {
 
   createTimetable = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const timetable = await this.timetableRepo.create(req.body);
+      // One at a time, so a double click cannot add the same class twice
+      const timetable = await withLock('timetable', async () => this.timetableRepo.create((await readTimetableSlot(req.body)) as any));
       ioEmitter.emitTimetableUpdated();
       return res.status(201).json({ success: true, message: 'Timetable entry created.', data: timetable });
     } catch (error) {
@@ -445,12 +456,11 @@ export class AdminController {
   updateTimetable = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const updated = await this.timetableRepo.update(id, req.body);
-      if (!updated) {
-        const err: CustomError = new Error('Timetable entry not found.');
-        err.statusCode = 404;
-        throw err;
-      }
+      const updated = await withLock('timetable', async () => {
+        const existing = await Timetable.findById(id).lean();
+        if (!existing) throw badRequest('Timetable entry not found.', 404);
+        return this.timetableRepo.update(id, (await readTimetableSlot(req.body, existing)) as any);
+      });
       ioEmitter.emitTimetableUpdated();
       return res.status(200).json({ success: true, message: 'Timetable entry updated.', data: updated });
     } catch (error) {

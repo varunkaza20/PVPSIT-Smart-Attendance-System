@@ -84,6 +84,10 @@ const CustomAttendanceSessionSchema = new Schema<ICustomAttendanceSession>(
   { timestamps: true }
 );
 
+CustomAttendanceSessionSchema.index({ 'attendance.rollNumber': 1 });
+CustomAttendanceSessionSchema.index({ facultyId: 1, startTime: -1 });
+CustomAttendanceSessionSchema.index({ sessionStatus: 1, startTime: -1 });
+
 export const CustomAttendanceSession = model<ICustomAttendanceSession>(
   'CustomAttendanceSession',
   CustomAttendanceSessionSchema

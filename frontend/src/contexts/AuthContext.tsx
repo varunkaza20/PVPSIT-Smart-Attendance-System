@@ -35,13 +35,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const storedUser = localStorage.getItem('user');
 
     if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(JSON.parse(storedUser));
-      // Set axios default authorization header
-      axios.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
+      try {
+        setUser(JSON.parse(storedUser));
+        setToken(storedToken);
+        // Set axios default authorization header
+        axios.defaults.headers.common['Authorization'] = `Bearer ${storedToken}`;
+      } catch {
+        localStorage.removeItem('user');
+      }
     }
     setLoading(false);
+
+    // Signing in or out in another tab applies here too
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'token') window.location.reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+  // Keep the name, role and department shown here in step with what the admin last saved
+  useEffect(() => {
+    if (!token) return;
+    const refresh = () => {
+      axios
+        .get('/api/auth/me')
+        .then((res) => {
+          setUser((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, ...res.data.data };
+            localStorage.setItem('user', JSON.stringify(next));
+            return next;
+          });
+        })
+        .catch(() => undefined); // a rejected token is handled below
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [token]);
 
   const login = (jwtToken: string, userDetails: IUser) => {
     localStorage.setItem('token', jwtToken);

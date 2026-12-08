@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardLayout } from './layouts/DashboardLayout';
 
 // Pages
@@ -64,6 +65,7 @@ const RootRedirect: React.FC = () => {
 
 const App: React.FC = () => {
   return (
+    <ErrorBoundary>
     <AuthProvider>
       <Router>
         <Routes>
@@ -166,6 +168,7 @@ const App: React.FC = () => {
       </Router>
       <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
     </AuthProvider>
+    </ErrorBoundary>
   );
 };
 

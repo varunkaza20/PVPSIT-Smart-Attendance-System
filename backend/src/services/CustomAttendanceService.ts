@@ -3,10 +3,13 @@ import { CustomAttendanceRepository } from '../repositories/CustomAttendanceRepo
 import { ICustomAttendanceSession } from '../models/CustomAttendanceSession';
 import { IAttendanceRecord } from '../models/AttendanceSession';
 import { Student } from '../models/Student';
+import { readListOptions } from '../utils/listOptions';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { ioEmitter } from '../socket/socket';
 import { BlockListService } from './BlockListService';
-import { buildReviewList, markBlockedAttempt } from '../utils/sessionReview';
+import { buildReviewList, markBlockedAttempt, readReviewDecisions, reopenSession } from '../utils/sessionReview';
+import { withLock, withSessionLock } from '../utils/keyedLock';
+import { badRequest, readRollNumber, readText, textParams } from '../utils/input';
 import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
 
 export class CustomAttendanceService {
@@ -30,43 +33,66 @@ export class CustomAttendanceService {
     return `CUS-${currentYear}-${paddedNum}`;
   }
 
-  async startSession(
+  /** One start at a time: stops double clicks making two sessions, and two sessions sharing a code. */
+  startSession(
     facultyId: string,
-    sessionTitle: string,
-    venue: string,
-    description: string,
-    eventDate: Date,
-    studentRoster: { rollNumber: string; studentName: string }[],
-    academicYear?: string,
+    sessionTitle: unknown,
+    venue: unknown,
+    description: unknown,
+    eventDate: unknown,
+    studentRoster: unknown,
+    academicYear?: unknown,
     year?: number,
     semester?: number,
-    section?: string
+    section?: unknown
+  ): Promise<ICustomAttendanceSession> {
+    return withLock('start:custom', () =>
+      this.createSession(facultyId, sessionTitle, venue, description, eventDate, studentRoster, academicYear, year, semester, section)
+    );
+  }
+
+  private async createSession(
+    facultyId: string,
+    rawTitle: unknown,
+    rawVenue: unknown,
+    description: unknown,
+    rawDate: unknown,
+    studentRoster: unknown,
+    academicYear?: unknown,
+    year?: number,
+    semester?: number,
+    section?: unknown
   ): Promise<ICustomAttendanceSession> {
     // Check if faculty already has an active custom session
     const activeSession = await this.customRepo.findActiveByFaculty(facultyId);
     if (activeSession) {
-      const err: CustomError = new Error('You already have an active custom attendance session.');
-      err.statusCode = 400;
-      throw err;
+      throw badRequest('You already have an active custom attendance session.');
     }
 
-    if (!studentRoster || studentRoster.length === 0) {
-      const err: CustomError = new Error('A student roster is required to start a custom session.');
-      err.statusCode = 400;
-      throw err;
+    const sessionTitle = readText(rawTitle, 'Session title');
+    const venue = readText(rawVenue, 'Venue');
+    const eventDate = new Date(rawDate as string);
+    if (!rawDate || isNaN(eventDate.getTime())) throw badRequest('Choose a valid event date.');
+    if (!Array.isArray(studentRoster) || studentRoster.length === 0) {
+      throw badRequest('A student roster is required to start a custom session.');
     }
 
-    const rollNumbers = studentRoster.map((s) => s.rollNumber.toUpperCase());
-    const dbStudents = await Student.find({ rollNumber: { $in: rollNumbers } });
+    // One entry per roll number, even if the uploaded list repeats it
+    const roster = new Map<string, string>();
+    for (const student of studentRoster as any[]) {
+      const roll = readRollNumber(student?.rollNumber);
+      if (!roster.has(roll)) roster.set(roll, String(student?.studentName ?? '').trim());
+    }
 
-    const attendanceRecords: IAttendanceRecord[] = studentRoster.map((student) => {
-      const dbStudent = dbStudents.find(
-        (s) => s.rollNumber.toUpperCase() === student.rollNumber.toUpperCase()
-      );
+    const dbStudents = await Student.find({ rollNumber: { $in: [...roster.keys()] } });
+    const byRoll = new Map(dbStudents.map((s) => [s.rollNumber.toUpperCase(), s]));
+
+    const attendanceRecords: IAttendanceRecord[] = [...roster].map(([rollNumber, name]) => {
+      const dbStudent = byRoll.get(rollNumber);
       return {
-        studentId: dbStudent ? dbStudent._id as any : undefined,
-        rollNumber: student.rollNumber.toUpperCase(),
-        studentName: student.studentName,
+        studentId: dbStudent ? (dbStudent._id as any) : undefined,
+        rollNumber,
+        studentName: name || dbStudent?.fullName || rollNumber,
         status: 'ABSENT',
         scans: [],
         totalAwayMinutes: 0
@@ -78,17 +104,17 @@ export class CustomAttendanceService {
     const session = await this.customRepo.create({
       sessionCode,
       sessionTitle,
-      description,
+      description: typeof description === 'string' ? description : undefined,
       facultyId: facultyId as any,
       venue,
-      eventDate: new Date(eventDate),
-      totalStudents: studentRoster.length,
+      eventDate,
+      totalStudents: attendanceRecords.length,
       startTime: new Date(),
       sessionStatus: 'ACTIVE',
-      academicYear,
-      year,
-      semester,
-      section,
+      academicYear: typeof academicYear === 'string' ? academicYear : undefined,
+      year: Number.isFinite(year) ? year : undefined,
+      semester: Number.isFinite(semester) ? semester : undefined,
+      section: typeof section === 'string' && section.trim() ? section.trim().toUpperCase() : undefined,
       attendance: attendanceRecords
     });
 
@@ -105,7 +131,12 @@ export class CustomAttendanceService {
     return this.customRepo.findActiveByFaculty(facultyId);
   }
 
-  async processScan(sessionId: string, rollNumber: string): Promise<any> {
+  async processScan(sessionId: string, rollNumber: unknown): Promise<any> {
+    const roll = readRollNumber(rollNumber);
+    return withSessionLock(sessionId, () => this.recordScan(sessionId, roll));
+  }
+
+  private async recordScan(sessionId: string, rollNumber: string): Promise<any> {
     const session = await this.customRepo.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Custom attendance session not found.');
@@ -227,7 +258,23 @@ export class CustomAttendanceService {
     };
   }
 
-  async endSession(sessionId: string): Promise<any> {
+  endSession(sessionId: string): Promise<any> {
+    return withSessionLock(sessionId, () => this.startReview(sessionId));
+  }
+
+  reopen(sessionId: string): Promise<void> {
+    return withSessionLock(sessionId, async () => {
+      await reopenSession(CustomAttendanceSession, sessionId);
+      ioEmitter.emitSessionReopened(sessionId);
+    });
+  }
+
+  finalizeSession(sessionId: string, reviewDecisions: unknown): Promise<ICustomAttendanceSession> {
+    const decisions = readReviewDecisions(reviewDecisions);
+    return withSessionLock(sessionId, () => this.completeSession(sessionId, decisions));
+  }
+
+  private async startReview(sessionId: string): Promise<any> {
     const session = await this.customRepo.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Custom attendance session not found.');
@@ -244,10 +291,11 @@ export class CustomAttendanceService {
     const reviewStudents = buildReviewList(session.attendance as any);
 
     if (reviewStudents.length > 0) {
+      const justEnding = session.sessionStatus === 'ACTIVE';
       session.sessionStatus = 'ENDING';
       await session.save();
 
-      ioEmitter.emitSessionEnding(sessionId);
+      if (justEnding) ioEmitter.emitSessionEnding(sessionId);
 
       return {
         needsReview: true,
@@ -255,10 +303,10 @@ export class CustomAttendanceService {
       };
     }
 
-    return this.finalizeSession(sessionId, []);
+    return this.completeSession(sessionId, []);
   }
 
-  async finalizeSession(
+  private async completeSession(
     sessionId: string,
     reviewDecisions: { rollNumber: string; finalDecision: 'PRESENT' | 'ABSENT' }[]
   ): Promise<ICustomAttendanceSession> {
@@ -324,7 +372,8 @@ export class CustomAttendanceService {
     };
   }
 
-  async getSessions(query: any, user: { userId: string; role: string }): Promise<any[]> {
+  async getSessions(rawQuery: any, user: { userId: string; role: string }): Promise<any[]> {
+    const query = textParams(rawQuery);
     const filter: any = {};
     
     if (user.role !== 'ADMIN') {
@@ -354,7 +403,11 @@ export class CustomAttendanceService {
       filter.section = query.section.toUpperCase();
     }
 
-    return this.customRepo.findSummaryAll(filter, query);
+    const { status, since, limit } = readListOptions(rawQuery);
+    if (status) filter.sessionStatus = status;
+    if (since) filter.startTime = { $gte: since };
+
+    return this.customRepo.findSummaryAll(filter, { ...query, limit });
   }
 
   async getSessionDetails(sessionId: string): Promise<any | null> {
@@ -383,7 +436,11 @@ export class CustomAttendanceService {
     };
   }
 
-  async deleteSession(sessionId: string, userId: string, userRole: string): Promise<any> {
+  deleteSession(sessionId: string, userId: string, userRole: string): Promise<any> {
+    return withSessionLock(sessionId, () => this.removeSession(sessionId, userId, userRole));
+  }
+
+  private async removeSession(sessionId: string, userId: string, userRole: string): Promise<any> {
     const session = await this.customRepo.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Custom attendance session not found.');
@@ -397,12 +454,22 @@ export class CustomAttendanceService {
       throw err;
     }
 
-    const { CustomAttendanceSession: Model } = require('../models/CustomAttendanceSession');
-    await Model.findByIdAndDelete(sessionId);
+    await CustomAttendanceSession.findByIdAndDelete(sessionId);
+    ioEmitter.emitSessionDeleted(sessionId);
     return { success: true, message: 'Custom attendance session permanently deleted.' };
   }
 
-  async updateStudentStatus(
+  updateStudentStatus(
+    sessionId: string,
+    rollNumber: string,
+    newStatus: 'PRESENT' | 'ABSENT',
+    reason: string,
+    editedBy: string
+  ): Promise<ICustomAttendanceSession> {
+    return withSessionLock(sessionId, () => this.applyEdit(sessionId, rollNumber, newStatus, reason, editedBy));
+  }
+
+  private async applyEdit(
     sessionId: string,
     rollNumber: string,
     newStatus: 'PRESENT' | 'ABSENT',
@@ -416,10 +483,11 @@ export class CustomAttendanceService {
       throw err;
     }
 
-    if (session.sessionStatus === 'ACTIVE') {
-      const err: CustomError = new Error('Cannot edit an active session. End the session first.');
-      err.statusCode = 400;
-      throw err;
+    if (session.sessionStatus !== 'COMPLETED') {
+      throw badRequest('Cannot edit a session that is still open. End the session first.');
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      throw badRequest('An edit reason is required.');
     }
     if (newStatus !== 'PRESENT' && newStatus !== 'ABSENT') {
       const err: CustomError = new Error('Status must be PRESENT or ABSENT.');

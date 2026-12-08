@@ -24,6 +24,16 @@ export const errorHandler = (
   let message = err.message || 'An unexpected server error occurred.';
   let errors: string[] = [];
 
+  // Badly formed ids, dates or numbers in the request
+  if (err.name === 'CastError' || err.name === 'BSONError') {
+    statusCode = 400;
+    message = 'The request contained an invalid id or value.';
+  }
+  // Upload larger than allowed
+  else if (err.name === 'MulterError') {
+    statusCode = 400;
+    message = 'That file is too large or could not be uploaded (limit 10 MB).';
+  }
   // Mongoose validation error
   if (err.name === 'ValidationError') {
     statusCode = 400;
@@ -46,6 +56,9 @@ export const errorHandler = (
     statusCode = 401;
     message = 'Authentication token has expired.';
   }
+
+  // Internal details stay in the server log
+  if (statusCode >= 500) message = 'Something went wrong on the server. Please try again.';
 
   res.status(statusCode).json({
     success: false,

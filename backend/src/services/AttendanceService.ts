@@ -11,6 +11,10 @@ import { buildReviewList, markBlockedAttempt } from '../utils/sessionReview';
 import { getAutoEndTime } from '../utils/sessionDeadline';
 import { academicYearFromDate } from '../utils/term';
 import { TermService } from './TermService';
+import { withLock, withSessionLock } from '../utils/keyedLock';
+import { badRequest, escapeRegex, readRollNumber, textParams } from '../utils/input';
+import { readListOptions } from '../utils/listOptions';
+import { readReviewDecisions, reopenSession } from '../utils/sessionReview';
 
 export class AttendanceService {
   private blockList = new BlockListService();
@@ -37,7 +41,12 @@ export class AttendanceService {
     return `REG-${currentYear}-${paddedNum}`;
   }
 
-  async startSession(
+  /** One start at a time: stops double clicks making two sessions, and two sessions sharing a code. */
+  startSession(facultyId: string, year: number, semester: number, section: string, timetableId: string): Promise<IAttendanceSession> {
+    return withLock('start:regular', () => this.createSession(facultyId, year, semester, section, timetableId));
+  }
+
+  private async createSession(
     facultyId: string,
     year: number,
     semester: number,
@@ -63,6 +72,11 @@ export class AttendanceService {
       const err: CustomError = new Error('This class is assigned to another faculty member.');
       err.statusCode = 403;
       throw err;
+    }
+
+    const subject = timetable.subjectId as any;
+    if (timetable.isActive === false || !subject || subject.isActive === false) {
+      throw badRequest('This class is no longer on the timetable. Refresh the page.');
     }
 
     // The slot decides who the class is; the request must agree with it
@@ -113,7 +127,7 @@ export class AttendanceService {
       academicYear: term?.academicYear ?? academicYearFromDate(),
       year,
       semester,
-      section,
+      section: timetable.section.toUpperCase(),
       sessionDate,
       totalStudents: students.length,
       startTime: new Date(),
@@ -147,9 +161,10 @@ export class AttendanceService {
     semester: number
   ): Promise<{ classes: number; present: number; percentage: number } | null> {
     const rows = await AttendanceSession.aggregate([
-      { $match: { sessionStatus: 'COMPLETED', academicYear, semester } },
+      // The roll number is matched first so the index finds only this student's classes
+      { $match: { 'attendance.rollNumber': rollNumber, academicYear, semester, sessionStatus: 'COMPLETED' } },
+      { $project: { _id: 0, attendance: { $filter: { input: '$attendance', as: 'a', cond: { $eq: ['$$a.rollNumber', rollNumber] } } } } },
       { $unwind: '$attendance' },
-      { $match: { 'attendance.rollNumber': rollNumber } },
       {
         $group: {
           _id: null,
@@ -163,8 +178,13 @@ export class AttendanceService {
     return { classes, present, percentage: Math.round((present / classes) * 1000) / 10 };
   }
 
-  async processScan(sessionId: string, rollNumber: string): Promise<any> {
-    const session = await this.attendanceRepo.findById(sessionId);
+  async processScan(sessionId: string, rollNumber: unknown): Promise<any> {
+    const roll = readRollNumber(rollNumber);
+    return withSessionLock(sessionId, () => this.recordScan(sessionId, roll));
+  }
+
+  private async recordScan(sessionId: string, rollNumber: string): Promise<any> {
+    const session = await AttendanceSession.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Attendance session not found.');
       err.statusCode = 404;
@@ -312,7 +332,23 @@ export class AttendanceService {
     };
   }
 
-  async endSession(sessionId: string): Promise<any> {
+  endSession(sessionId: string): Promise<any> {
+    return withSessionLock(sessionId, () => this.startReview(sessionId));
+  }
+
+  reopen(sessionId: string): Promise<void> {
+    return withSessionLock(sessionId, async () => {
+      await reopenSession(AttendanceSession, sessionId);
+      ioEmitter.emitSessionReopened(sessionId);
+    });
+  }
+
+  finalizeSession(sessionId: string, reviewDecisions: unknown): Promise<IAttendanceSession> {
+    const decisions = readReviewDecisions(reviewDecisions);
+    return withSessionLock(sessionId, () => this.completeSession(sessionId, decisions));
+  }
+
+  private async startReview(sessionId: string): Promise<any> {
     const session = await this.attendanceRepo.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Attendance session not found.');
@@ -330,11 +366,12 @@ export class AttendanceService {
     const reviewStudents = buildReviewList(session.attendance as any);
 
     if (reviewStudents.length > 0) {
+      const justEnding = session.sessionStatus === 'ACTIVE';
       session.sessionStatus = 'ENDING';
       await session.save();
 
       // Emit sessionEnding state to clients
-      ioEmitter.emitSessionEnding(sessionId);
+      if (justEnding) ioEmitter.emitSessionEnding(sessionId);
 
       return {
         needsReview: true,
@@ -343,10 +380,10 @@ export class AttendanceService {
     }
 
     // Nobody to review - close immediately
-    return this.finalizeSession(sessionId, []);
+    return this.completeSession(sessionId, []);
   }
 
-  async finalizeSession(
+  private async completeSession(
     sessionId: string,
     reviewDecisions: { rollNumber: string; finalDecision: 'PRESENT' | 'ABSENT' }[]
   ): Promise<IAttendanceSession> {
@@ -418,12 +455,12 @@ export class AttendanceService {
 
   async getSessions(filters: any, user: { userId: string; role: string }): Promise<any[]> {
     const query: any = {};
-    const { academicYear, year, semester, section, date, faculty, subject } = filters;
+    const { academicYear, year, semester, section, date, faculty, subject } = textParams(filters);
 
     if (academicYear) query.academicYear = academicYear;
     if (year) query.year = Number(year);
     if (semester) query.semester = Number(semester);
-    if (section) query.section = section;
+    if (section) query.section = section.toUpperCase();
     if (date) {
       const startOfDay = new Date(date);
       startOfDay.setHours(0, 0, 0, 0);
@@ -432,6 +469,9 @@ export class AttendanceService {
       query.sessionDate = { $gte: startOfDay, $lte: endOfDay };
     }
     if (subject) query.subjectId = new Types.ObjectId(subject);
+    // Classes whose list includes a roll number (or part of one)
+    const roll = textParams(filters).roll?.trim().toUpperCase();
+    if (roll) query['attendance.rollNumber'] = new RegExp(escapeRegex(roll));
 
     // Faculty can only query their own
     if (user.role === 'ADMIN') {
@@ -440,10 +480,14 @@ export class AttendanceService {
       query.facultyId = new Types.ObjectId(user.userId);
     }
 
+    const { status, since, limit } = readListOptions(filters);
+    if (status) query.sessionStatus = status;
+    if (since) query.startTime = { $gte: since };
+
     const aggregatePipeline: any[] = [];
 
-    // Match stage
-    aggregatePipeline.push({ $match: query });
+    // Pick the newest sessions first, so the lookups below only run for rows that are returned
+    aggregatePipeline.push({ $match: query }, { $sort: { startTime: -1 } }, { $limit: limit });
 
     // Look up faculty info
     aggregatePipeline.push({
@@ -534,9 +578,6 @@ export class AttendanceService {
       }
     });
 
-    // Sort: Newest First
-    aggregatePipeline.push({ $sort: { sessionDate: -1, startTime: -1 } });
-
     return AttendanceSession.aggregate(aggregatePipeline);
   }
 
@@ -562,7 +603,18 @@ export class AttendanceService {
     return session;
   }
 
-  async updateStudentAttendance(
+  updateStudentAttendance(
+    sessionId: string,
+    studentId: string,
+    newStatus: 'PRESENT' | 'ABSENT',
+    reason: string,
+    userId: string,
+    userRole: string
+  ) {
+    return withSessionLock(sessionId, () => this.applyEdit(sessionId, studentId, newStatus, reason, userId, userRole));
+  }
+
+  private async applyEdit(
     sessionId: string,
     studentId: string,
     newStatus: 'PRESENT' | 'ABSENT',
@@ -577,10 +629,8 @@ export class AttendanceService {
       throw err;
     }
 
-    if (session.sessionStatus === 'ACTIVE') {
-      const err: CustomError = new Error('Cannot edit an active session. End the session first.');
-      err.statusCode = 400;
-      throw err;
+    if (newStatus !== 'PRESENT' && newStatus !== 'ABSENT') {
+      throw badRequest('Status must be PRESENT or ABSENT.');
     }
 
     // Role check
@@ -588,6 +638,10 @@ export class AttendanceService {
       const err: CustomError = new Error('Forbidden. Access restricted to session owner.');
       err.statusCode = 403;
       throw err;
+    }
+
+    if (session.sessionStatus !== 'COMPLETED') {
+      throw badRequest('Cannot edit a session that is still open. End the session first.');
     }
 
     const record = session.attendance.find((r) => r.studentId.toString() === studentId);
@@ -626,7 +680,11 @@ export class AttendanceService {
     return session;
   }
 
-  async deleteSession(sessionId: string, userId: string, userRole: string) {
+  deleteSession(sessionId: string, userId: string, userRole: string) {
+    return withSessionLock(sessionId, () => this.removeSession(sessionId, userId, userRole));
+  }
+
+  private async removeSession(sessionId: string, userId: string, userRole: string) {
     const session = await AttendanceSession.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Attendance session not found.');
@@ -643,6 +701,7 @@ export class AttendanceService {
 
     // Hard Delete
     await AttendanceSession.findByIdAndDelete(sessionId);
+    ioEmitter.emitSessionDeleted(sessionId);
     return { success: true, message: 'Attendance session permanently deleted.' };
   }
 
@@ -663,7 +722,11 @@ export class AttendanceService {
         if (now < getAutoEndTime(session.startTime, session.timetableId as any)) continue;
 
         console.log(`[Auto-End] Session ${session.sessionCode} is overdue. Auto-finalizing...`);
-        await this.finalizeSession(session._id.toString(), []);
+        try {
+          await this.finalizeSession(session._id.toString(), []);
+        } catch (err) {
+          console.error(`[Auto-End] Could not close ${session.sessionCode}:`, err);
+        }
       }
     } catch (err) {
       console.error('Error during auto-ending of sessions:', err);

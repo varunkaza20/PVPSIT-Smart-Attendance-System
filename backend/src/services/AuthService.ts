@@ -8,10 +8,16 @@ import { CustomError } from '../middlewares/errorMiddleware';
 export class AuthService {
   private userRepo = new UserRepository();
 
-  async login(identifier: string, passwordString: string) {
+  async login(rawIdentifier: string, passwordString: string) {
+    if (typeof rawIdentifier !== 'string' || typeof passwordString !== 'string') {
+      const err: CustomError = new Error('Invalid Employee ID/Email or Password.');
+      err.statusCode = 401;
+      throw err;
+    }
+    const identifier = rawIdentifier.trim();
     let user = await this.userRepo.findByEmployeeId(identifier);
     if (!user) {
-      user = await this.userRepo.findByEmail(identifier.toLowerCase());
+      user = await this.userRepo.findByEmail(identifier);
     }
 
     if (!user) {

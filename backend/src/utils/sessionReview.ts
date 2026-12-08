@@ -1,5 +1,6 @@
 import { Model } from 'mongoose';
 import { CustomError } from '../middlewares/errorMiddleware';
+import { badRequest, readRollNumber } from './input';
 
 export type BlockedReason = 'DEFAULTER' | 'BLOCKLIST';
 export type ReviewReason = 'AWAY' | BlockedReason;
@@ -53,4 +54,20 @@ export const reopenSession = async (model: Model<any>, sessionId: string): Promi
     err.statusCode = 400;
     throw err;
   }
+};
+
+export interface ReviewDecision {
+  rollNumber: string;
+  finalDecision: 'PRESENT' | 'ABSENT';
+}
+
+export const readReviewDecisions = (value: unknown): ReviewDecision[] => {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw badRequest('Review decisions must be a list.');
+  return value.map((d: any) => {
+    if (d?.finalDecision !== 'PRESENT' && d?.finalDecision !== 'ABSENT') {
+      throw badRequest('Each review decision must be PRESENT or ABSENT.');
+    }
+    return { rollNumber: readRollNumber(d.rollNumber), finalDecision: d.finalDecision };
+  });
 };

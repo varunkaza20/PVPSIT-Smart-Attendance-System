@@ -5,22 +5,29 @@ export class TimetableRepository {
     return Timetable.findById(id).populate('subjectId').populate('laboratoryId');
   }
 
+  /** Classes whose subject or faculty has been removed are hidden (they return if it is restored). */
+  private current(slots: ITimetable[]): ITimetable[] {
+    return slots.filter((s: any) => s.subjectId && s.subjectId.isActive !== false && s.facultyId && s.facultyId.isActive !== false);
+  }
+
   async findByFacultyAndDay(
     facultyId: string,
     dayOfWeek: number,
     term?: { academicYear: string; semester: number } | null
   ): Promise<ITimetable[]> {
-    return Timetable.find({ facultyId, dayOfWeek, isActive: true, ...(term || {}) })
-      .populate('facultyId', 'employeeId firstName lastName fullName department')
+    const slots = await Timetable.find({ facultyId, dayOfWeek, isActive: true, ...(term || {}) })
+      .populate('facultyId', 'employeeId firstName lastName fullName department isActive')
       .populate('subjectId')
       .populate('laboratoryId');
+    return this.current(slots);
   }
 
   async findAll(query: any = {}): Promise<ITimetable[]> {
-    return Timetable.find(query)
-      .populate('facultyId', 'employeeId firstName lastName fullName department')
+    const slots = await Timetable.find(query)
+      .populate('facultyId', 'employeeId firstName lastName fullName department isActive')
       .populate('subjectId')
       .populate('laboratoryId');
+    return this.current(slots);
   }
 
   async create(timetableData: Partial<ITimetable>): Promise<ITimetable> {

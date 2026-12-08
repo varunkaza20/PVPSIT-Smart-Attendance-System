@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
+import { changedFields } from '../../utils/changedFields';
 import toast from 'react-hot-toast';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { UserMinus, UserPlus, Pencil, ShieldAlert } from 'lucide-react';
@@ -41,8 +43,10 @@ export const FacultyManagement: React.FC = () => {
     designation: 'Assistant Professor'
   });
 
-  const fetchUsers = async () => {
-    setLoading(true);
+  const openedWith = useRef<any>(null);
+
+  const fetchUsers = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await axios.get('/api/admin/faculty');
       if (res.data.success) {
@@ -58,6 +62,8 @@ export const FacultyManagement: React.FC = () => {
   useEffect(() => {
     fetchUsers();
   }, []);
+  // Show changes other administrators made while this tab was in the background
+  useRefreshOnFocus(() => fetchUsers(true));
 
   const handleOpenCreate = () => {
     setEditingId(null);
@@ -77,7 +83,7 @@ export const FacultyManagement: React.FC = () => {
 
   const handleOpenEdit = (user: IUserProfile) => {
     setEditingId(user._id);
-    setFormData({
+    const values = {
       employeeId: user.employeeId,
       firstName: user.firstName,
       lastName: user.lastName,
@@ -87,7 +93,9 @@ export const FacultyManagement: React.FC = () => {
       role: user.role,
       department: user.department,
       designation: user.designation
-    });
+    };
+    openedWith.current = values;
+    setFormData(values as typeof formData);
     setShowModal(true);
   };
 
@@ -116,7 +124,7 @@ export const FacultyManagement: React.FC = () => {
     e.preventDefault();
     try {
       if (editingId) {
-        const payload: any = { ...formData };
+        const payload: any = changedFields(openedWith.current, formData);
         if (!payload.password) delete payload.password; // do not update if empty
         const res = await axios.put(`/api/admin/faculty/${editingId}`, payload);
         if (res.data.success) {

@@ -1,11 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
+import { changedFields } from '../../utils/changedFields';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
-import { Upload, Trash, Pencil, Users, Info, ShieldAlert, Plus, UserCheck, Ban } from 'lucide-react';
+import { Upload, Trash, Pencil, Users, Info, ShieldAlert, Plus, UserCheck, Ban, Tag } from 'lucide-react';
 import { BlockListTab } from './BlockListTab';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { useCurrentTerm } from '../../hooks/useCurrentTerm';
+import { LabelBadges } from '../../components/Labels';
+import { LabelsTab } from './LabelsTab';
+import { changeLabel, ILabel } from './labelApi';
 
 interface IStudent {
   _id: string;
@@ -19,10 +24,11 @@ interface IStudent {
   department: string;
   regulation: string;
   admissionYear: number;
+  labels?: string[];
 }
 
 export const StudentManagement: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'roster' | 'bulk-import' | 'custom-list' | 'block-list'>('roster');
+  const [activeTab, setActiveTab] = useState<'roster' | 'bulk-import' | 'custom-list' | 'block-list' | 'labels'>('roster');
   const { term } = useCurrentTerm();
   const [students, setStudents] = useState<IStudent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,8 +51,15 @@ export const StudentManagement: React.FC = () => {
     year: 4,
     semester: 1,
     department: 'CSE',
-    regulation: 'PVPS19'
+    regulation: 'PVPS19',
+    labels: [] as string[]
   });
+  const [newLabel, setNewLabel] = useState('');
+
+  // Labels
+  const [allLabels, setAllLabels] = useState<ILabel[]>([]);
+  const [ticked, setTicked] = useState<string[]>([]); // roll numbers
+  const [bulkLabel, setBulkLabel] = useState('');
 
   // Excel Upload states
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -72,8 +85,10 @@ export const StudentManagement: React.FC = () => {
   const [rawStudentList, setRawStudentList] = useState('');
   const [creatingCustomList, setCreatingCustomList] = useState(false);
 
-  const fetchStudents = async () => {
-    setLoading(true);
+  const openedWith = useRef<any>(null);
+
+  const fetchStudents = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await axios.get('/api/admin/students', { params: filters });
       if (res.data.success) {
@@ -86,11 +101,54 @@ export const StudentManagement: React.FC = () => {
     }
   };
 
+  const fetchLabels = async () => {
+    try {
+      const res = await axios.get('/api/labels');
+      setAllLabels(res.data.data);
+    } catch (err) {
+      toast.error('Failed to load labels.');
+    }
+  };
+
   useEffect(() => {
+    setTicked([]);
     if (activeTab === 'roster') {
       fetchStudents();
     }
+    if (activeTab === 'roster' || activeTab === 'labels') {
+      fetchLabels();
+    }
   }, [filters, activeTab]);
+
+  useRefreshOnFocus(() => {
+    if (activeTab === 'roster') fetchStudents(true);
+    if (activeTab === 'roster' || activeTab === 'labels') fetchLabels();
+  });
+
+  const handleBulkLabel = async (action: 'assign' | 'unassign') => {
+    if (!bulkLabel.trim()) {
+      toast.error('Enter a label name.');
+      return;
+    }
+    if (await changeLabel(action, ticked, bulkLabel)) {
+      setTicked([]);
+      fetchStudents();
+      fetchLabels();
+    }
+  };
+
+  const addLabelToForm = () => {
+    const label = newLabel.trim().replace(/\s+/g, ' ');
+    if (!label) return;
+    if (label.includes(',')) {
+      toast.error('Labels cannot contain commas.');
+      return;
+    }
+    if (!editForm.labels.some((l) => l.toLowerCase() === label.toLowerCase())) {
+      setEditForm({ ...editForm, labels: [...editForm.labels, label] });
+    }
+    setNewLabel('');
+  };
 
   const handleDeleteClick = (id: string) => {
     setStudentToDelete(id);
@@ -105,8 +163,8 @@ export const StudentManagement: React.FC = () => {
         toast.success('Student deactivated successfully.');
         fetchStudents();
       }
-    } catch (err) {
-      toast.error('Failed to deactivate student.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to deactivate student.');
     } finally {
       setDeleteModalOpen(false);
       setStudentToDelete(null);
@@ -115,15 +173,19 @@ export const StudentManagement: React.FC = () => {
 
   const handleOpenEdit = (std: IStudent) => {
     setEditingStudent(std);
-    setEditForm({
+    const values = {
       firstName: std.firstName,
       lastName: std.lastName,
       section: std.section,
       year: std.year,
       semester: std.semester,
       department: std.department,
-      regulation: std.regulation
-    });
+      regulation: std.regulation,
+      labels: std.labels || []
+    };
+    openedWith.current = values;
+    setEditForm(values);
+    setNewLabel('');
     setShowEditModal(true);
   };
 
@@ -131,11 +193,14 @@ export const StudentManagement: React.FC = () => {
     e.preventDefault();
     if (!editingStudent) return;
     try {
-      const res = await axios.put(`/api/admin/students/${editingStudent._id}`, editForm);
+      // A label typed but not yet added is still meant to be saved
+      const labels = newLabel.trim() ? [...editForm.labels, newLabel] : editForm.labels;
+      const res = await axios.put(`/api/admin/students/${editingStudent._id}`, changedFields(openedWith.current, { ...editForm, labels }));
       if (res.data.success) {
         toast.success('Student details updated.');
         setShowEditModal(false);
         fetchStudents();
+        fetchLabels();
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Update failed.');
@@ -265,7 +330,7 @@ export const StudentManagement: React.FC = () => {
     const studentRecords = parsedRoster.map((item) => {
       const nameParts = item.studentName.split(' ');
       const firstName = nameParts[0] || 'Student';
-      const lastName = nameParts.slice(1).join(' ') || 'Name';
+      const lastName = nameParts.slice(1).join(' ');
       return {
         rollNumber: item.rollNumber,
         firstName,
@@ -341,6 +406,15 @@ export const StudentManagement: React.FC = () => {
           <Ban className="w-4 h-4 mr-1.5" />
           Block List
         </button>
+        <button
+          onClick={() => setActiveTab('labels')}
+          className={`flex items-center px-4 py-2.5 text-xs font-bold rounded-lg transition-colors ${
+            activeTab === 'labels' ? 'bg-pvpsit-blue text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Tag className="w-4 h-4 mr-1.5" />
+          Labels
+        </button>
       </div>
 
       {/* --- TAB 1: ROSTER VIEW --- */}
@@ -385,6 +459,29 @@ export const StudentManagement: React.FC = () => {
 
           {/* Student List Grid */}
           <div className="col-span-2 space-y-4">
+            {ticked.length > 0 && (
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
+                <span className="text-xs font-bold text-pvpsit-blue">{ticked.length} selected</span>
+                <input
+                  aria-label="Label for selected students"
+                  list="roster-labels"
+                  maxLength={30}
+                  className="flex-1 min-w-[160px] px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white focus:outline-none"
+                  placeholder="Pick or type a label"
+                  value={bulkLabel}
+                  onChange={(e) => setBulkLabel(e.target.value)}
+                />
+                <button type="button" onClick={() => handleBulkLabel('assign')} className="px-3 py-1.5 text-xs font-bold bg-pvpsit-blue text-white rounded-lg">
+                  Add label
+                </button>
+                <button type="button" onClick={() => handleBulkLabel('unassign')} className="px-3 py-1.5 text-xs font-semibold border border-slate-200 bg-white text-slate-700 rounded-lg">
+                  Remove label
+                </button>
+              </div>
+            )}
+            <datalist id="roster-labels">
+              {allLabels.map((l) => <option key={l.name} value={l.name} />)}
+            </datalist>
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden">
               {loading ? (
                 <div className="p-12 flex flex-col items-center">
@@ -401,21 +498,46 @@ export const StudentManagement: React.FC = () => {
                   <table className="w-full text-left border-collapse text-sm">
                     <thead className="bg-slate-50 border-b border-pvpsit-border text-slate-600 font-semibold sticky top-0">
                       <tr>
-                        <th className="px-6 py-3.5">Roll Number</th>
-                        <th className="px-6 py-3.5">Student Name</th>
-                        <th className="px-6 py-3.5">Section</th>
-                        <th className="px-6 py-3.5">Sem</th>
-                        <th className="px-6 py-3.5">Regulation</th>
-                        <th className="px-6 py-3.5 text-right">Actions</th>
+                        <th className="pl-4 py-3.5">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all students"
+                            checked={students.length > 0 && ticked.length === students.length}
+                            onChange={(e) => setTicked(e.target.checked ? students.map((s) => s.rollNumber) : [])}
+                          />
+                        </th>
+                        <th className="px-3 py-3.5">Roll Number</th>
+                        <th className="px-3 py-3.5">Student Name</th>
+                        <th className="px-3 py-3.5">Section</th>
+                        <th className="px-3 py-3.5">Sem</th>
+                        <th className="px-3 py-3.5">Regulation</th>
+                        <th className="px-3 py-3.5 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-pvpsit-border">
                       {students.map((std) => (
                         <tr key={std._id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-3 font-semibold text-pvpsit-dark">{std.rollNumber}</td>
-                          <td className="px-6 py-3 font-medium">{std.fullName}</td>
-                          <td className="px-6 py-3 text-slate-600">{std.section}</td>
-                          <td className="px-6 py-3 text-slate-600">
+                          <td className="pl-4 py-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${std.rollNumber}`}
+                              checked={ticked.includes(std.rollNumber)}
+                              onChange={(e) =>
+                                setTicked((prev) => (e.target.checked ? [...prev, std.rollNumber] : prev.filter((r) => r !== std.rollNumber)))
+                              }
+                            />
+                          </td>
+                          <td className="px-3 py-3 font-semibold text-pvpsit-dark">{std.rollNumber}</td>
+                          <td className="px-3 py-3 font-medium">
+                            {std.fullName}
+                            {std.labels && std.labels.length > 0 && (
+                              <div className="flex flex-wrap gap-y-1 mt-1 -ml-1.5">
+                                <LabelBadges labels={std.labels} />
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-3 text-slate-600">{std.section}</td>
+                          <td className="px-3 py-3 text-slate-600">
                             {std.semester}
                             {term && std.semester !== term.semester && (
                               <span
@@ -426,8 +548,8 @@ export const StudentManagement: React.FC = () => {
                               </span>
                             )}
                           </td>
-                          <td className="px-6 py-3 text-slate-500">{std.regulation}</td>
-                          <td className="px-6 py-3 text-right space-x-2">
+                          <td className="px-3 py-3 text-slate-500">{std.regulation}</td>
+                          <td className="px-3 py-3 text-right space-x-1 whitespace-nowrap">
                             <button
                               onClick={() => handleOpenEdit(std)}
                               className="p-1.5 text-slate-600 hover:bg-slate-100 hover:text-pvpsit-blue rounded transition-colors inline-flex"
@@ -456,6 +578,9 @@ export const StudentManagement: React.FC = () => {
 
       {/* --- TAB 4: BLOCK LIST --- */}
       {activeTab === 'block-list' && <BlockListTab />}
+
+      {/* --- TAB 5: LABELS --- */}
+      {activeTab === 'labels' && <LabelsTab labels={allLabels} reload={fetchLabels} />}
 
       {/* --- TAB 2: EXCEL SPREADSHEET IMPORT --- */}
       {activeTab === 'bulk-import' && (
@@ -754,7 +879,6 @@ export const StudentManagement: React.FC = () => {
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Last Name *</label>
                   <input
                     type="text"
-                    required
                     className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
                     value={editForm.lastName}
                     onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })}
@@ -810,6 +934,45 @@ export const StudentManagement: React.FC = () => {
                     <option value={1}>Semester 1</option>
                     <option value={2}>Semester 2</option>
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Labels</label>
+                {editForm.labels.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {editForm.labels.map((l) => (
+                      <button
+                        key={l}
+                        type="button"
+                        title={`Remove ${l}`}
+                        onClick={() => setEditForm({ ...editForm, labels: editForm.labels.filter((x) => x !== l) })}
+                        className="px-2 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-bold"
+                      >
+                        {l} ✕
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <input
+                    aria-label="New label"
+                    list="roster-labels"
+                    maxLength={30}
+                    className="flex-1 px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
+                    placeholder="Pick or type a label"
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addLabelToForm();
+                      }
+                    }}
+                  />
+                  <button type="button" onClick={addLabelToForm} className="px-3 text-xs font-bold border border-slate-200 rounded-lg bg-white">
+                    Add
+                  </button>
                 </div>
               </div>
 

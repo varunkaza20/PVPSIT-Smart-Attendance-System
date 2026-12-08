@@ -36,8 +36,15 @@ const PRESENT_COUNT = {
 const TOTAL_COUNT = { $size: { $ifNull: ['$attendance', []] } };
 
 /** Per-student totals for a set of sessions. `matchStage` selects the sessions. */
+/** Only what the totals need, so sorting a whole semester stays small. */
+const STUDENT_FIELDS = {
+  section: 1, 'attendance.rollNumber': 1, 'attendance.studentName': 1,
+  'attendance.status': 1, 'attendance.finalDecision': 1, 'attendance.totalAwayMinutes': 1
+};
+
 const studentTotalsPipeline = (matchStage: any, dateField: 'startTime' | 'eventDate'): PipelineStage[] => [
   { $match: matchStage },
+  { $project: { ...STUDENT_FIELDS, [dateField]: 1 } },
   { $sort: { [dateField]: 1 } }, // so $last below means "most recent"
   { $unwind: '$attendance' },
   {
@@ -320,6 +327,8 @@ export class ReportService {
 
     const agg = await AttendanceSession.aggregate([
       { $match: match },
+      { $project: { ...STUDENT_FIELDS, startTime: 1 } },
+      { $sort: { startTime: 1 } }, // so $last below means "most recent"
       { $unwind: '$attendance' },
       {
         $group: {

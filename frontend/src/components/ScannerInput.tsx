@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ScanLine } from 'lucide-react';
 
 interface ScannerInputProps {
@@ -8,6 +9,8 @@ interface ScannerInputProps {
 }
 
 const MAX_SCANNER_KEY_GAP_MS = 50;
+const MAX_BURST_KEY_GAP_MS = 35;
+const BURST_LENGTH = 5;
 
 /**
  * Compact Zebra-compatible Barcode Scanner Input.
@@ -89,6 +92,41 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
     return () => {
       window.removeEventListener('keydown', handleGlobalKeyDown, true);
     };
+  }, [enabled]);
+
+  // 4. A card scanned while the cursor is in another box (e.g. search) must not be lost.
+  // Several keys in very quick succession can only be the scanner: move them here.
+  useEffect(() => {
+    if (!enabled) return;
+    let burst = { text: '', at: 0, box: null as HTMLInputElement | null, before: '' };
+
+    const catchScan = (e: KeyboardEvent) => {
+      const box = document.activeElement as HTMLInputElement | null;
+      if (!box || box === inputRef.current || box.tagName !== 'INPUT' || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) {
+        burst.text = '';
+        return;
+      }
+      const now = performance.now();
+      if (!burst.text || burst.box !== box || now - burst.at > MAX_BURST_KEY_GAP_MS) {
+        burst = { text: '', at: now, box, before: box.value };
+      }
+      burst.text += e.key;
+      burst.at = now;
+      if (burst.text.length < BURST_LENGTH) return;
+
+      e.preventDefault();
+      // Put the other box back as it was
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, burst.before);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      typedByHandRef.current = false;
+      lastInputRef.current = now;
+      flushSync(() => setValue(burst.text));
+      inputRef.current?.focus();
+      burst.text = '';
+    };
+
+    window.addEventListener('keydown', catchScan, true);
+    return () => window.removeEventListener('keydown', catchScan, true);
   }, [enabled]);
 
   const processBarcode = (barcode: string) => {

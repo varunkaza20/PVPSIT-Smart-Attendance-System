@@ -4,13 +4,14 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
+import jwt from 'jsonwebtoken';
 import path from 'path';
 
 // Load environment variables
 dotenv.config();
 
 import { connectDB } from './config/db';
-import { assertSecurityConfig, corsOrigin } from './config/env';
+import { assertSecurityConfig, corsOrigin, getJwtSecret } from './config/env';
 import { initSocket } from './socket/socket';
 import { errorHandler, notFoundHandler } from './middlewares/errorMiddleware';
 
@@ -21,6 +22,7 @@ import attendanceRoutes from './routes/attendance';
 import customAttendanceRoutes from './routes/customAttendance';
 import reportRoutes from './routes/reports';
 import settingsRoutes from './routes/settings';
+import labelRoutes from './routes/labels';
 import facultyRoutes from './routes/faculty';
 
 // Controllers (for explicit export path mapping)
@@ -50,20 +52,39 @@ app.use(cors({
 // Export endpoints receive chart images (base64), so they need a larger body limit than the default.
 // This parser must come BEFORE the global one; once a body is parsed the global parser skips it.
 app.use(['/api/export', '/api/reports/export'], express.json({ limit: '25mb' }));
+// A training / FDP list or a custom roster of several hundred people is far over the 100 KB default
+app.use(['/api/admin/students/import-raw', '/api/custom-attendance', '/api/labels', '/api/admin/labels', '/api/admin/blocklist'], express.json({ limit: '2mb' }));
 app.use(express.json());
 
-// Rate Limiter (Prevent brute-force scanning / login attempts)
-const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 1000, // Limit each IP to 1000 requests per window
+// Rate limits. A whole college can share one network address, so signed-in staff are counted
+// individually: a class scanning cards must never be locked out by other people's traffic.
+const userOf = (authorization?: string): string | null => {
+  if (!authorization?.startsWith('Bearer ')) return null;
+  try {
+    return (jwt.verify(authorization.slice(7), getJwtSecret()) as { userId: string }).userId;
+  } catch {
+    return null;
+  }
+};
+const tooMany = (message: string) => ({ success: false, message });
+app.use('/api/', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: (req) => (userOf(req.headers.authorization) ? 5000 : 1000),
+  keyGenerator: (req) => userOf(req.headers.authorization) || req.ip || 'unknown',
   standardHeaders: true,
   legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many requests from this IP, please try again after 15 minutes.'
-  }
-});
-app.use('/api/', limiter);
+  message: tooMany('Too many requests, please try again in a few minutes.')
+}));
+// Password guessing: only failed sign-ins count, per account and address
+app.use('/api/auth/login', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${req.ip}|${String(req.body?.employeeId ?? req.body?.identifier ?? '').trim().toLowerCase()}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: tooMany('Too many wrong passwords. Please wait 15 minutes and try again.')
+}));
 
 // Mount API routes
 app.use('/api/auth', authRoutes);
@@ -73,6 +94,7 @@ app.use('/api/custom-attendance', customAttendanceRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/faculty', facultyRoutes);
+app.use('/api/labels', labelRoutes);
 
 // Spec requirement: Map direct /api/export/excel and /api/export/pdf
 const reportController = new ReportController();
@@ -107,6 +129,9 @@ httpServer.listen(PORT, () => {
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`===============================================`);
 });
+
+// One request's unexpected failure must not stop the server for everyone in class
+process.on('unhandledRejection', (reason) => console.error('[unhandled]', reason));
 
 // Start background auto-end checker (runs every 30 seconds)
 const attendanceService = new AttendanceService();

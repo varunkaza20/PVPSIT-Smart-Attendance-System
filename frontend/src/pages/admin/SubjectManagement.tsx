@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
+import { changedFields } from '../../utils/changedFields';
 import toast from 'react-hot-toast';
 import { Pencil, Trash, Plus, ShieldAlert } from 'lucide-react';
 import { ConfirmModal } from '../../components/ConfirmModal';
@@ -37,8 +39,10 @@ export const SubjectManagement: React.FC = () => {
     credits: 3
   });
 
-  const fetchSubjects = async () => {
-    setLoading(true);
+  const openedWith = useRef<any>(null);
+
+  const fetchSubjects = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await axios.get('/api/admin/subjects');
       if (res.data.success) {
@@ -54,6 +58,8 @@ export const SubjectManagement: React.FC = () => {
   useEffect(() => {
     fetchSubjects();
   }, []);
+  // Show changes other administrators made while this tab was in the background
+  useRefreshOnFocus(() => fetchSubjects(true));
 
   const handleOpenCreate = () => {
     setEditingId(null);
@@ -72,7 +78,7 @@ export const SubjectManagement: React.FC = () => {
 
   const handleOpenEdit = (sub: ISubject) => {
     setEditingId(sub._id);
-    setFormData({
+    const values = {
       subjectCode: sub.subjectCode,
       subjectName: sub.subjectName,
       shortName: sub.shortName,
@@ -81,7 +87,9 @@ export const SubjectManagement: React.FC = () => {
       department: sub.department,
       isLaboratory: sub.isLaboratory,
       credits: sub.credits
-    });
+    };
+    openedWith.current = values;
+    setFormData(values as typeof formData);
     setShowModal(true);
   };
 
@@ -98,8 +106,8 @@ export const SubjectManagement: React.FC = () => {
         toast.success('Subject deactivated.');
         fetchSubjects();
       }
-    } catch (err) {
-      toast.error('Failed to deactivate subject.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to deactivate subject.');
     } finally {
       setDeleteModalOpen(false);
       setSubjectToDelete(null);
@@ -110,7 +118,7 @@ export const SubjectManagement: React.FC = () => {
     e.preventDefault();
     try {
       if (editingId) {
-        const res = await axios.put(`/api/admin/subjects/${editingId}`, formData);
+        const res = await axios.put(`/api/admin/subjects/${editingId}`, changedFields(openedWith.current, formData));
         if (res.data.success) {
           toast.success('Subject updated.');
           setShowModal(false);

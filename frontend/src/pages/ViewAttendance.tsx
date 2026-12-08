@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -19,6 +20,10 @@ import {
 } from 'lucide-react';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
 import { useCurrentTerm } from '../hooks/useCurrentTerm';
+import { useLabelFilter, countStatuses, filterByLabels, badgesFor } from '../hooks/useLabelFilter';
+import { LabelFilterBar, LabelBadges } from '../components/Labels';
+import { ExportDialog } from '../components/ExportDialog';
+import { escapeHtml } from '../utils/escapeHtml';
 
 interface IFaculty {
   _id: string;
@@ -128,6 +133,10 @@ export const ViewAttendance: React.FC = () => {
   const [customStudentSearch, setCustomStudentSearch] = useState('');
   const [debouncedCustomStudentSearch, setDebouncedCustomStudentSearch] = useState('');
 
+  // Label filter for the opened session (uses students' current labels, so old sessions work too)
+  const labelFilter = useLabelFilter(selectedSession?._id, selectedSession?.attendance.map((r) => r.rollNumber) || []);
+  const [exportKind, setExportKind] = useState<'excel' | 'pdf' | null>(null);
+
   // 1. Debounce searches
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -163,12 +172,17 @@ export const ViewAttendance: React.FC = () => {
     }
   }, [user]);
 
+  // Only the newest request may update the screen (filters can change while one is loading)
+  const listRequest = useRef(0);
+  const openedId = useRef<string | null>(null);
+
   // 3. Retrieve sessions list matching filters
-  const fetchSessions = async () => {
-    setLoading(true);
+  const fetchSessions = async (quiet = false) => {
+    const request = ++listRequest.current;
+    if (!quiet) setLoading(true);
     try {
       const res = await axios.get('/api/attendance/sessions', { params: filters });
-      if (res.data.success) {
+      if (request === listRequest.current && res.data.success) {
         setSessions(res.data.data);
       }
     } catch (err) {
@@ -178,8 +192,9 @@ export const ViewAttendance: React.FC = () => {
     }
   };
 
-  const fetchCustomSessions = async () => {
-    setLoading(true);
+  const fetchCustomSessions = async (quiet = false) => {
+    const request = ++listRequest.current;
+    if (!quiet) setLoading(true);
     try {
       const queryParams: any = {
         search: debouncedCustomSearch,
@@ -189,7 +204,7 @@ export const ViewAttendance: React.FC = () => {
         queryParams.faculty = filters.faculty;
       }
       const res = await axios.get('/api/custom-attendance/sessions', { params: queryParams });
-      if (res.data.success) {
+      if (request === listRequest.current && res.data.success) {
         setCustomSessions(res.data.data);
       }
     } catch (err) {
@@ -222,14 +237,28 @@ export const ViewAttendance: React.FC = () => {
       const res = await axios.get(endpoint);
       if (res.data.success) {
         setSelectedSession(res.data.data);
-        // Reset Page 2 local filters
-        setCustomSectionFilter('');
-        setCustomStudentSearch('');
+        // Page 2 filters start empty for a newly opened session, and stay put on a refresh
+        if (openedId.current !== id) {
+          setCustomSectionFilter('');
+          setCustomStudentSearch('');
+        }
+        openedId.current = id;
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to load details.');
+      if (err.response?.status === 404) {
+        setSelectedSession(null); // deleted elsewhere
+        setSelectedStudentHistory(null);
+      }
     }
   };
+
+  // Coming back to this tab shows changes made elsewhere (live scans, edits, deletions)
+  useRefreshOnFocus(() => {
+    if (activeTab === 'regular') fetchSessions(true);
+    else fetchCustomSessions(true);
+    if (selectedSession) fetchSessionDetails(selectedSession._id);
+  });
 
   useEffect(() => {
     const sId = searchParams.get('sessionId');
@@ -313,6 +342,19 @@ export const ViewAttendance: React.FC = () => {
     }
   };
 
+  // The list holds summaries without class lists, so roll numbers are looked up on the server
+  const [rollMatches, setRollMatches] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const roll = debouncedQuery.trim();
+    setRollMatches(new Set());
+    if (roll.length < 3 || !/\d/.test(roll)) return;
+    let current = true;
+    axios.get('/api/attendance/sessions', { params: { ...filters, roll } })
+      .then((res) => { if (current) setRollMatches(new Set(res.data.data.map((s: any) => s._id))); })
+      .catch(() => toast.error('Roll number search failed.'));
+    return () => { current = false; };
+  }, [debouncedQuery, sessions]);
+
   // Filter list locally for regular sessions based on search bar
   const getFilteredRegularSessions = () => {
     if (!debouncedQuery.trim()) return sessions;
@@ -321,15 +363,14 @@ export const ViewAttendance: React.FC = () => {
     return sessions.filter((s) => {
       const matchSubject = (s.subjectId?.subjectName || '').toUpperCase().includes(q) || (s.subjectId?.shortName || '').toUpperCase().includes(q);
       const matchFaculty = s.facultyId.fullName.toUpperCase().includes(q);
-      const matchRoster = s.attendance ? s.attendance.some(record => record.rollNumber.toUpperCase().includes(q)) : false;
-      return matchSubject || matchFaculty || matchRoster;
+      return matchSubject || matchFaculty || rollMatches.has(s._id);
     });
   };
 
   // Filter student checklist locally for Page 2 Drill-down Details
   const getFilteredRosterList = () => {
     if (!selectedSession) return [];
-    let list = selectedSession.attendance;
+    let list = labelFilter.apply(selectedSession.attendance);
 
     // Apply Section filter if selected
     if (customSectionFilter) {
@@ -362,11 +403,48 @@ export const ViewAttendance: React.FC = () => {
     return new Date(lastScan.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   };
 
+  // Everything a report needs, for the whole session or only the chosen labels
+  const getReportData = (session: IAttendanceSession, labels: string[]) => {
+    const records = filterByLabels(session.attendance, labelFilter.labelsByRoll, labels);
+    const total = labels.length ? records.length : session.totalStudents;
+    const counts = countStatuses(records);
+    return {
+      records,
+      total,
+      presentCount: counts.present,
+      absentCount: counts.absent,
+      awayCount: counts.away,
+      pct: total > 0 ? Math.round((counts.present / total) * 100) : 0,
+      note: labels.length
+        ? `Only students labelled ${labels.join(' or ')} (${records.length} of ${session.attendance.length})`
+        : '',
+      // With two or more labels, say which of them each student has
+      showLabels: labels.length > 1,
+      labelsOf: (rollNumber: string) => badgesFor(rollNumber, labelFilter.labelsByRoll, labels).join(', '),
+      fileSuffix: labels.length ? '_filtered' : ''
+    };
+  };
+
+  // Skip the question when nobody in the session has a label
+  const handleExportClick = (kind: 'excel' | 'pdf') => {
+    if (!selectedSession) return;
+    if (labelFilter.options.length) setExportKind(kind);
+    else if (kind === 'excel') exportToExcel(selectedSession, []);
+    else exportToPDF(selectedSession, []);
+  };
+
+  const handleExportConfirm = (labels: string[]) => {
+    if (!selectedSession) return;
+    if (exportKind === 'excel') exportToExcel(selectedSession, labels);
+    else exportToPDF(selectedSession, labels);
+    setExportKind(null);
+  };
+
   // Export to Excel sheet
-  const exportToExcel = (session: IAttendanceSession) => {
-    const presentCount = session.attendance.filter(r => r.status === 'PRESENT').length;
-    const absentCount = session.attendance.filter(r => r.status === 'ABSENT').length;
-    const pct = session.totalStudents > 0 ? Math.round((presentCount / session.totalStudents) * 100) : 0;
+  const exportToExcel = (session: IAttendanceSession, labels: string[]) => {
+    const report = getReportData(session, labels);
+    const { presentCount, absentCount, pct } = report;
+    const filterRows = report.note ? [['Filter', report.note]] : [];
 
     // Build worksheet metadata
     const metadata = activeTab === 'custom'
@@ -379,7 +457,8 @@ export const ViewAttendance: React.FC = () => {
           ['Venue', session.venue || 'N/A'],
           ['Session Date', new Date(session.startTime).toDateString()],
           ['Start Time', new Date(session.startTime).toLocaleTimeString()],
-          ['Total Students', session.totalStudents],
+          ...filterRows,
+          ['Total Students', report.total],
           ['Present count', presentCount],
           ['Absent count', absentCount],
           ['Attendance Rate', `${pct}%`],
@@ -395,7 +474,8 @@ export const ViewAttendance: React.FC = () => {
           ['Laboratory', session.laboratoryId?.laboratoryName || 'Theory Lecture Room'],
           ['Session Date', new Date(session.startTime).toDateString()],
           ['Start Time', new Date(session.startTime).toLocaleTimeString()],
-          ['Total Students', session.totalStudents],
+          ...filterRows,
+          ['Total Students', report.total],
           ['Present count', presentCount],
           ['Absent count', absentCount],
           ['Attendance Rate', `${pct}%`],
@@ -404,10 +484,12 @@ export const ViewAttendance: React.FC = () => {
         ];
 
     // Build students roster list
-    const headers = [['Roll Number', 'Student Name', 'Section', 'Status', 'Away Duration (mins)', 'Scans Count']];
-    const rows = session.attendance.map(r => [
+    const labelHeader = report.showLabels ? ['Labels'] : [];
+    const headers = [['Roll Number', 'Student Name', ...labelHeader, 'Section', 'Status', 'Away Duration (mins)', 'Scans Count']];
+    const rows = report.records.map(r => [
       r.rollNumber,
       r.studentName,
+      ...(report.showLabels ? [report.labelsOf(r.rollNumber)] : []),
       r.section || 'N/A',
       r.status,
       r.totalAwayMinutes,
@@ -418,20 +500,20 @@ export const ViewAttendance: React.FC = () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Session');
 
-    XLSX.writeFile(workbook, `PVPSIT_Session_${session.sessionCode}.xlsx`);
+    XLSX.writeFile(workbook, `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.xlsx`);
     toast.success('Spreadsheet generated and downloaded!');
   };
 
   // Export to PDF
-  const exportToPDF = (session: IAttendanceSession) => {
+  const exportToPDF = (session: IAttendanceSession, labels: string[]) => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
       toast.error('Popup blocked. Enable popups to download PDF.');
       return;
     }
 
-    const presentCount = session.attendance.filter(r => r.status === 'PRESENT').length;
-    const pct = session.totalStudents > 0 ? Math.round((presentCount / session.totalStudents) * 100) : 0;
+    const report = getReportData(session, labels);
+    const { pct } = report;
 
     const detailsHTML = activeTab === 'custom'
       ? `
@@ -444,7 +526,7 @@ export const ViewAttendance: React.FC = () => {
         <div>
           <p><strong>Date:</strong> ${new Date(session.startTime).toDateString()}</p>
           <p><strong>Time:</strong> ${new Date(session.startTime).toLocaleTimeString()} - ${session.endTime ? new Date(session.endTime).toLocaleTimeString() : 'N/A'}</p>
-          <p><strong>Total Students:</strong> ${session.totalStudents}</p>
+          <p><strong>Total Students:</strong> ${report.total}</p>
           <p><strong>Attendance Percentage:</strong> ${pct}%</p>
         </div>
       `
@@ -458,7 +540,7 @@ export const ViewAttendance: React.FC = () => {
         <div>
           <p><strong>Date:</strong> ${new Date(session.startTime).toDateString()}</p>
           <p><strong>Time:</strong> ${new Date(session.startTime).toLocaleTimeString()} - ${session.endTime ? new Date(session.endTime).toLocaleTimeString() : 'N/A'}</p>
-          <p><strong>Total Students:</strong> ${session.totalStudents}</p>
+          <p><strong>Total Students:</strong> ${report.total}</p>
           <p><strong>Attendance Percentage:</strong> ${pct}%</p>
         </div>
       `;
@@ -484,11 +566,13 @@ export const ViewAttendance: React.FC = () => {
           <div class="grid">
             ${detailsHTML}
           </div>
+          ${report.note ? `<p style="font-size:13px;"><strong>Filter:</strong> ${escapeHtml(report.note)}</p>` : ''}
           <table>
             <thead>
               <tr>
                 <th>Roll Number</th>
                 <th>Student Name</th>
+                ${report.showLabels ? '<th>Labels</th>' : ''}
                 <th>Section</th>
                 <th>Status</th>
                 <th>Away Minutes</th>
@@ -496,11 +580,12 @@ export const ViewAttendance: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              ${session.attendance.map(r => `
+              ${report.records.map(r => `
                 <tr>
-                  <td><strong>${r.rollNumber}</strong></td>
-                  <td>${r.studentName}</td>
-                  <td>${r.section || 'N/A'}</td>
+                  <td><strong>${escapeHtml(r.rollNumber)}</strong></td>
+                  <td>${escapeHtml(r.studentName)}</td>
+                  ${report.showLabels ? `<td>${escapeHtml(report.labelsOf(r.rollNumber))}</td>` : ''}
+                  <td>${escapeHtml(r.section || 'N/A')}</td>
                   <td class="status-badge">${r.status}</td>
                   <td>${r.totalAwayMinutes} mins</td>
                   <td>${r.scans.length} scans</td>
@@ -527,6 +612,21 @@ export const ViewAttendance: React.FC = () => {
   const filteredRegularSessions = getFilteredRegularSessions();
   const rosterList = getFilteredRosterList();
   const uniqueRosterSections = getRosterSections();
+  // Counts on the details page follow the label filter
+  const labelledRecords = selectedSession ? labelFilter.apply(selectedSession.attendance) : [];
+  const shownTotal = labelFilter.active ? labelledRecords.length : selectedSession?.totalStudents || 0;
+  const shownCounts = countStatuses(labelledRecords);
+  const shownPct = shownTotal > 0 ? Math.round((shownCounts.present / shownTotal) * 100) : 0;
+  const filterBar = selectedSession && (
+    <LabelFilterBar
+      options={labelFilter.options}
+      selected={labelFilter.selected}
+      onToggle={labelFilter.toggle}
+      onClear={labelFilter.clear}
+      counts={shownCounts}
+      rosterSize={selectedSession.attendance.length}
+    />
+  );
 
   return (
     <div className="space-y-6 pb-12">
@@ -779,8 +879,9 @@ export const ViewAttendance: React.FC = () => {
                             {canModify && (
                               <>
                                 <button
-                                  onClick={() => {
-                                    setSelectedSession(session);
+                                  onClick={async () => {
+                                    // The card is only a summary: editing needs the full student list
+                                    await fetchSessionDetails(session._id);
                                     toast.success(`Edit mode active for ${session.sessionCode}.`);
                                   }}
                                   className="flex items-center justify-center px-4 py-2 text-xs font-bold text-slate-600 bg-slate-50 hover:bg-slate-100 transition-all rounded-lg"
@@ -831,14 +932,12 @@ export const ViewAttendance: React.FC = () => {
               <div className="grid grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Roster Count</div>
-                  <div className="text-xl font-black text-pvpsit-dark mt-1">{selectedSession.totalStudents}</div>
+                  <div className="text-xl font-black text-pvpsit-dark mt-1">{shownTotal}</div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Present Rate</div>
                   <div className="text-xl font-black text-pvpsit-success mt-1">
-                    {selectedSession.totalStudents > 0 
-                      ? Math.round((selectedSession.attendance.filter(r => r.status === 'PRESENT').length / selectedSession.totalStudents) * 100) 
-                      : 0}%
+                    {shownPct}%
                   </div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
@@ -858,14 +957,14 @@ export const ViewAttendance: React.FC = () => {
                 <span className="text-xs font-bold text-slate-500">Download Reports:</span>
                 <div className="flex space-x-3">
                   <button
-                    onClick={() => exportToExcel(selectedSession)}
+                    onClick={() => handleExportClick('excel')}
                     className="flex items-center px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-650 border border-emerald-250 text-xs font-bold rounded-lg transition-colors"
                   >
                     <FileSpreadsheet className="w-4 h-4 mr-2" />
                     Excel spreadsheet
                   </button>
                   <button
-                    onClick={() => exportToPDF(selectedSession)}
+                    onClick={() => handleExportClick('pdf')}
                     className="flex items-center px-4 py-2 bg-red-50 text-pvpsit-danger hover:bg-pvpsit-danger hover:text-white border border-red-200 text-xs font-bold rounded-lg transition-colors"
                   >
                     <Download className="w-4 h-4 mr-2" />
@@ -884,6 +983,7 @@ export const ViewAttendance: React.FC = () => {
                 </div>
 
                 <div className="border border-pvpsit-border rounded-xl overflow-hidden bg-white shadow-sm">
+                  {filterBar}
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
                       <tr>
@@ -896,14 +996,17 @@ export const ViewAttendance: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {selectedSession.attendance.map((record) => (
+                      {labelledRecords.map((record) => (
                         <tr 
                           key={record.rollNumber}
                           onClick={() => setSelectedStudentHistory(record)}
                           className="hover:bg-slate-50/60 cursor-pointer transition-colors"
                         >
                           <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
-                          <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">{record.studentName}</td>
+                          <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
+                            {record.studentName}
+                            <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
+                          </td>
                           <td className="py-3.5 px-4">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               record.status === 'PRESENT' ? 'bg-green-100 text-green-700' :
@@ -978,7 +1081,7 @@ export const ViewAttendance: React.FC = () => {
               {/* LIST CONTAINER */}
               <div className="space-y-4">
                 <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  Custom SDP / Training Sessions ({customSessions.length})
+                  Custom SDP / Training Sessions ({customSessions.length >= 2000 ? 'newest 2000 shown, search to find older' : customSessions.length})
                 </h3>
 
                 {loading ? (
@@ -1134,26 +1237,24 @@ export const ViewAttendance: React.FC = () => {
               <div className="grid grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Participants</div>
-                  <div className="text-xl font-black text-pvpsit-dark mt-1">{selectedSession.totalStudents}</div>
+                  <div className="text-xl font-black text-pvpsit-dark mt-1">{shownTotal}</div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Present</div>
                   <div className="text-xl font-black text-pvpsit-success mt-1">
-                    {selectedSession.attendance.filter(r => r.status === 'PRESENT').length}
+                    {shownCounts.present}
                   </div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Absent</div>
                   <div className="text-xl font-black text-pvpsit-danger mt-1">
-                    {selectedSession.attendance.filter(r => r.status === 'ABSENT').length}
+                    {shownCounts.absent}
                   </div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Attendance %</div>
                   <div className="text-xl font-black text-pvpsit-blue mt-1">
-                    {selectedSession.totalStudents > 0 
-                      ? Math.round((selectedSession.attendance.filter(r => r.status === 'PRESENT').length / selectedSession.totalStudents) * 100) 
-                      : 0}%
+                    {shownPct}%
                   </div>
                 </div>
               </div>
@@ -1179,14 +1280,14 @@ export const ViewAttendance: React.FC = () => {
                 <span className="text-xs font-bold text-slate-500">Download Reports:</span>
                 <div className="flex space-x-3">
                   <button
-                    onClick={() => exportToExcel(selectedSession)}
+                    onClick={() => handleExportClick('excel')}
                     className="flex items-center px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-xs font-bold rounded-lg transition-colors"
                   >
                     <FileSpreadsheet className="w-4 h-4 mr-2" />
                     Excel spreadsheet
                   </button>
                   <button
-                    onClick={() => exportToPDF(selectedSession)}
+                    onClick={() => handleExportClick('pdf')}
                     className="flex items-center px-4 py-2 bg-red-50 text-pvpsit-danger hover:bg-pvpsit-danger hover:text-white border border-red-200 text-xs font-bold rounded-lg transition-colors"
                   >
                     <Download className="w-4 h-4 mr-2" />
@@ -1239,6 +1340,7 @@ export const ViewAttendance: React.FC = () => {
                 </div>
 
                 <div className="border border-pvpsit-border rounded-xl overflow-hidden bg-white shadow-sm">
+                  {filterBar}
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
                       <tr>
@@ -1267,7 +1369,10 @@ export const ViewAttendance: React.FC = () => {
                             className="hover:bg-slate-50/60 cursor-pointer transition-colors"
                           >
                             <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
-                            <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">{record.studentName}</td>
+                            <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
+                            {record.studentName}
+                            <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
+                          </td>
                             <td className="py-3.5 px-4 font-semibold text-slate-500">{record.section || 'N/A'}</td>
                             <td className="py-3.5 px-4">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -1447,6 +1552,18 @@ export const ViewAttendance: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {exportKind && selectedSession && (
+        <ExportDialog
+          kind={exportKind}
+          options={labelFilter.options}
+          initial={labelFilter.selected}
+          rosterSize={selectedSession.attendance.length}
+          countFor={(labels) => filterByLabels(selectedSession.attendance, labelFilter.labelsByRoll, labels).length}
+          onExport={handleExportConfirm}
+          onCancel={() => setExportKind(null)}
+        />
       )}
 
       {/* CONFIRM DELETE MODAL */}

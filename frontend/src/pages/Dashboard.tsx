@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
+import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { 
   Play, 
   PlusCircle, 
@@ -73,8 +74,8 @@ export const Dashboard: React.FC = () => {
   }, []);
 
   // Fetch today's schedule
-  const fetchTodaySchedule = async () => {
-    setLoadingSchedule(true);
+  const fetchTodaySchedule = async (quiet = false) => {
+    if (!quiet) setLoadingSchedule(true);
     try {
       const res = await axios.get('/api/faculty/timetable/today');
       if (res.data.success) {
@@ -93,27 +94,26 @@ export const Dashboard: React.FC = () => {
   };
 
   // Fetch recent completed sessions and calculate stats
-  const fetchRecentAndStats = async () => {
-    setLoadingRecent(true);
+  const fetchRecentAndStats = async (quiet = false) => {
+    if (!quiet) setLoadingRecent(true);
     try {
-      // Fetch both regular and custom sessions
-      const [regRes, custRes] = await Promise.all([
-        axios.get('/api/attendance/sessions'),
-        axios.get('/api/custom-attendance/sessions')
+      // Ask only for what is shown: open sessions, the latest few, and today's. (Fetching every
+      // session ever taken grew with each semester.)
+      const midnight = new Date();
+      midnight.setHours(0, 0, 0, 0);
+      const wanted = [{ status: 'open' }, { status: 'completed', limit: 5 }, { status: 'completed', since: midnight.toISOString() }];
+      const load = (url: string, isCustom: boolean) =>
+        Promise.all(wanted.map((params) => axios.get(url, { params: isCustom ? { ...params, sortBy: 'started' } : params })))
+          .then((replies) => {
+            // The latest five and today's overlap
+            const unique = new Map<string, any>(replies.flatMap((r) => r.data.data).map((s: any) => [s._id, s]));
+            return Array.from(unique.values()).map((s) => ({ ...s, isCustom }));
+          });
+      const [regular, custom] = await Promise.all([
+        load('/api/attendance/sessions', false),
+        load('/api/custom-attendance/sessions', true)
       ]);
-
-      let allSessions: IRecentSession[] = [];
-      if (regRes.data.success) {
-        allSessions = [...allSessions, ...regRes.data.data.map((s: any) => ({ ...s, isCustom: false }))];
-      }
-      if (custRes.data.success) {
-        allSessions = [...allSessions, ...custRes.data.data.map((s: any) => ({ 
-          ...s, 
-          isCustom: true,
-          presentCount: s.presentCount !== undefined ? s.presentCount : 0,
-          attendancePercentage: s.attendancePercentage !== undefined ? s.attendancePercentage : 0
-        }))];
-      }
+      const allSessions: IRecentSession[] = [...regular, ...custom];
 
       // Sort chronologically descending (latest first)
       allSessions.sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
@@ -159,7 +159,12 @@ export const Dashboard: React.FC = () => {
   useEffect(() => {
     fetchTodaySchedule();
     fetchRecentAndStats();
-  }, [user]);
+  }, [user?.id]);
+
+  useRefreshOnFocus(() => {
+    fetchTodaySchedule(true);
+    fetchRecentAndStats(true);
+  });
 
   // Derive schedule slot status based on time comparisons
   const getSlotStatus = (startTimeStr: string, endTimeStr: string): 'Upcoming' | 'Active' | 'Completed' => {

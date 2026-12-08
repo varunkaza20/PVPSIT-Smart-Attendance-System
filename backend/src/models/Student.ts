@@ -14,6 +14,8 @@ export interface IStudent extends Document {
   isActive: boolean;
   /** Academic year in which the student passed out, e.g. '2026-27' */
   graduatedIn?: string;
+  /** Custom groups set by the admin, e.g. 'Placement' */
+  labels: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -22,7 +24,7 @@ const StudentSchema = new Schema<IStudent>(
   {
     rollNumber: { type: String, required: true, unique: true, index: true },
     firstName: { type: String, required: true },
-    lastName: { type: String, required: true },
+    lastName: { type: String, default: '' }, // some students have a single name
     fullName: { type: String },
     section: { type: String, required: true, index: true },
     year: { type: Number, required: true, enum: [2, 3, 4], index: true },
@@ -31,7 +33,8 @@ const StudentSchema = new Schema<IStudent>(
     regulation: { type: String, required: true },
     admissionYear: { type: Number, required: true },
     isActive: { type: Boolean, default: true },
-    graduatedIn: { type: String }
+    graduatedIn: { type: String },
+    labels: { type: [String], default: [], index: true }
   },
   { timestamps: true }
 );

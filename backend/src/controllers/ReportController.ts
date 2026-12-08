@@ -1,6 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { ReportService } from '../services/ReportService';
 import { ExportService } from '../services/ExportService';
+import { exportPdfInBackground } from '../services/pdfInBackground';
 import { AuthenticatedRequest } from '../types';
 
 export class ReportController {
@@ -58,7 +59,7 @@ export class ReportController {
   exportPdf = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const payload = this.exportService.parsePayload(req.body);
-      const buffer = await this.exportService.exportPdf(payload, req.user?.fullName);
+      const buffer = await exportPdfInBackground(payload, req.user?.fullName);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${this.exportService.fileName(payload, 'pdf')}"`);
       return res.send(buffer);

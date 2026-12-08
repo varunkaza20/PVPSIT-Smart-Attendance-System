@@ -3,6 +3,7 @@ import XLSX from 'xlsx';
 import { AuthenticatedRequest } from '../types';
 import { BlockListService } from '../services/BlockListService';
 import { CustomError } from '../middlewares/errorMiddleware';
+import { readFirstSheet } from '../utils/spreadsheet';
 
 const ROLL_HEADERS = ['roll_number', 'roll number', 'rollnumber', 'rollno', 'roll no', 'roll'];
 
@@ -31,8 +32,7 @@ export class BlockListController {
         err.statusCode = 400;
         throw err;
       }
-      const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const sheet = readFirstSheet(req.file.buffer);
       const grid = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: '' });
       if (!grid.length) {
         const err: CustomError = new Error('The spreadsheet is empty.');

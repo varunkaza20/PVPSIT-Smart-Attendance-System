@@ -46,16 +46,20 @@ export class BlockListService {
     const invalid = unique.filter(r => !ROLL_PATTERN.test(r));
     const valid = unique.filter(r => ROLL_PATTERN.test(r));
 
-    const existing = new Set((await BlockedStudent.find({ rollNumber: { $in: valid } }).select('rollNumber').lean()).map(r => r.rollNumber));
-    const toAdd = valid.filter(r => !existing.has(r));
-
-    if (toAdd.length) {
-      await BlockedStudent.insertMany(
-        toAdd.map(rollNumber => ({ rollNumber, reason: reason?.trim() || undefined, addedBy: userId })),
-        { ordered: false }
-      );
-    }
-    return { added: toAdd.length, alreadyBlocked: existing.size, invalid };
+    // Upserts, so the same list submitted twice at once cannot collide
+    const note = String(reason ?? '').trim().slice(0, 200) || undefined;
+    const added = valid.length
+      ? (await BlockedStudent.bulkWrite(
+          valid.map(rollNumber => ({
+            updateOne: {
+              filter: { rollNumber },
+              update: { $setOnInsert: { rollNumber, reason: note, addedBy: userId as any } },
+              upsert: true
+            }
+          }))
+        )).upsertedCount
+      : 0;
+    return { added, alreadyBlocked: valid.length - added, invalid };
   }
 
   async remove(id: string) {

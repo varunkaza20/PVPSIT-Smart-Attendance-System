@@ -4,7 +4,6 @@ import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
 import { assertSessionAccess } from '../utils/sessionAccess';
-import { reopenSession } from '../utils/sessionReview';
 
 export class CustomAttendanceController {
   private customService = new CustomAttendanceService();
@@ -90,7 +89,7 @@ export class CustomAttendanceController {
     try {
       const { sessionId } = req.body;
       await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
-      await reopenSession(CustomAttendanceSession, sessionId);
+      await this.customService.reopen(sessionId);
       return res.status(200).json({ success: true, message: 'Scanning resumed.' });
     } catch (error) {
       next(error);
@@ -101,7 +100,7 @@ export class CustomAttendanceController {
     try {
       const { sessionId, reviewDecisions } = req.body;
       await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
-      const session = await this.customService.finalizeSession(sessionId, reviewDecisions || []);
+      const session = await this.customService.finalizeSession(sessionId, reviewDecisions);
       return res.status(200).json({
         success: true,
         message: 'Custom attendance session finalized successfully.',

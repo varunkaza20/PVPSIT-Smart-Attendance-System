@@ -133,4 +133,10 @@ AttendanceSessionSchema.index({
   facultyId: 1
 });
 
+// One student's history (every card scan checks it) without reading the whole semester
+AttendanceSessionSchema.index({ 'attendance.rollNumber': 1, academicYear: 1, semester: 1, sessionStatus: 1 });
+// "Newest first" lists, overall and per faculty member
+AttendanceSessionSchema.index({ facultyId: 1, startTime: -1 });
+AttendanceSessionSchema.index({ sessionStatus: 1, startTime: -1 });
+
 export const AttendanceSession = model<IAttendanceSession>('AttendanceSession', AttendanceSessionSchema);

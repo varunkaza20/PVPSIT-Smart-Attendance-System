@@ -4,7 +4,6 @@ import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { AttendanceSession } from '../models/AttendanceSession';
 import { assertSessionAccess } from '../utils/sessionAccess';
-import { reopenSession } from '../utils/sessionReview';
 
 export class AttendanceController {
   private attendanceService = new AttendanceService();
@@ -85,7 +84,7 @@ export class AttendanceController {
     try {
       const { sessionId } = req.body;
       await assertSessionAccess(AttendanceSession, sessionId, req.user);
-      await reopenSession(AttendanceSession, sessionId);
+      await this.attendanceService.reopen(sessionId);
       return res.status(200).json({ success: true, message: 'Scanning resumed.' });
     } catch (error) {
       next(error);
@@ -96,7 +95,7 @@ export class AttendanceController {
     try {
       const { sessionId, reviewDecisions } = req.body; // array of { rollNumber, finalDecision }
       await assertSessionAccess(AttendanceSession, sessionId, req.user);
-      const session = await this.attendanceService.finalizeSession(sessionId, reviewDecisions || []);
+      const session = await this.attendanceService.finalizeSession(sessionId, reviewDecisions);
       return res.status(200).json({
         success: true,
         message: 'Attendance session completed and locked successfully.',

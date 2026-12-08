@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { changedFields } from '../utils/changedFields';
 import toast from 'react-hot-toast';
 import { Sliders, Save, Info } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -19,20 +20,27 @@ export const Settings: React.FC = () => {
     minClassesForDefaulter: 5
   });
 
+  const savedSettings = useRef<any>(null);
+  const showSettings = (data: any) => {
+    const values = {
+      collegeName: data.collegeName,
+      collegeShortName: data.collegeShortName,
+      attendanceThreshold: data.attendanceThreshold,
+      timezone: data.timezone,
+      sessionTimeout: data.sessionTimeout,
+      enableScannerSound: data.enableScannerSound,
+      minClassesForDefaulter: data.minClassesForDefaulter ?? 5
+    };
+    savedSettings.current = values;
+    setFormData(values);
+  };
+
   const fetchSettings = async () => {
     setLoading(true);
     try {
       const res = await axios.get('/api/settings');
       if (res.data.success) {
-        setFormData({
-          collegeName: res.data.data.collegeName,
-          collegeShortName: res.data.data.collegeShortName,
-          attendanceThreshold: res.data.data.attendanceThreshold,
-          timezone: res.data.data.timezone,
-          sessionTimeout: res.data.data.sessionTimeout,
-          enableScannerSound: res.data.data.enableScannerSound,
-          minClassesForDefaulter: res.data.data.minClassesForDefaulter ?? 5
-        });
+        showSettings(res.data.data);
       }
     } catch (err) {
       toast.error('Failed to load settings.');
@@ -49,8 +57,9 @@ export const Settings: React.FC = () => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await axios.put('/api/settings', formData);
+      const res = await axios.put('/api/settings', changedFields(savedSettings.current, formData));
       if (res.data.success) {
+        showSettings(res.data.data);
         toast.success('System settings saved successfully!');
       }
     } catch (err: any) {

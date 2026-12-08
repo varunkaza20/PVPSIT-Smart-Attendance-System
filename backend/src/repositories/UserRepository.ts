@@ -1,4 +1,5 @@
 import { User, IUser } from '../models/User';
+import { escapeRegex } from '../utils/input';
 
 export class UserRepository {
   async findById(id: string): Promise<IUser | null> {
@@ -10,7 +11,8 @@ export class UserRepository {
   }
 
   async findByEmail(email: string): Promise<IUser | null> {
-    return User.findOne({ email, isActive: true });
+    // Emails are matched whatever capitals were used when the account was created
+    return User.findOne({ email: new RegExp(`^${escapeRegex(email)}$`, 'i'), isActive: true });
   }
 
   async findAll(): Promise<IUser[]> {

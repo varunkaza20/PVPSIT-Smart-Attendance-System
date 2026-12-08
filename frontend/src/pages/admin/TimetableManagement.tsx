@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import toast from 'react-hot-toast';
 import { 
   Plus, 
@@ -100,8 +101,8 @@ export const TimetableManagement: React.FC = () => {
     endSlotId: 1
   });
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const [tRes, fRes, sRes, lRes] = await Promise.all([
         axios.get('/api/admin/timetable'),
@@ -124,6 +125,7 @@ export const TimetableManagement: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+  useRefreshOnFocus(() => fetchData(true));
 
   // Pre-fill fields when selecting subject in form
   useEffect(() => {
@@ -147,8 +149,9 @@ export const TimetableManagement: React.FC = () => {
         toast.success('Timetable entry deleted.');
         fetchData();
       }
-    } catch (err) {
-      toast.error('Failed to delete slot.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to delete slot.');
+      fetchData(); // it may already be gone
     } finally {
       setDeleteModalOpen(false);
       setTimetableToDelete(null);
@@ -188,6 +191,16 @@ export const TimetableManagement: React.FC = () => {
     if (startSlot.id <= 3 && endSlot.id >= 4) {
       toast.error('Allocations cannot span across the 12:00 - 13:00 Lunch Break. Please split them into separate morning and afternoon entries.');
       return;
+    }
+
+    // The grid shows one class per period, so a longer class must not run into another
+    for (let i = startSlot.id; i <= endSlot.id; i++) {
+      const slot = TIME_SLOTS.find(ts => ts.id === i)!;
+      const taken = getSlotAllocation(targetCell.dayId, slot);
+      if (taken) {
+        toast.error(`${slot.label} already has ${taken.subjectId?.shortName || 'a class'}. Remove it first.`);
+        return;
+      }
     }
 
     // Helper to calculate total duration in minutes

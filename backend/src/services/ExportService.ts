@@ -168,7 +168,7 @@ export class ExportService {
 
   async exportPdf(payload: ExportPayload, generatedBy?: string): Promise<Buffer> {
     const orientation = payload.tables.some(t => t.columns.length > 6) ? 'l' : 'p';
-    const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' }) as jsPDFWithAutoTable;
+    const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4', compress: true }) as jsPDFWithAutoTable;
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
     const margin = 12;

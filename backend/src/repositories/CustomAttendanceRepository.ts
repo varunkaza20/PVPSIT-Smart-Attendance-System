@@ -1,4 +1,5 @@
 import { CustomAttendanceSession, ICustomAttendanceSession } from '../models/CustomAttendanceSession';
+import { escapeRegex } from '../utils/input';
 
 export class CustomAttendanceRepository {
   async findById(id: string): Promise<ICustomAttendanceSession | null> {
@@ -59,7 +60,7 @@ export class CustomAttendanceRepository {
 
     // If search text is provided
     if (queryOptions.search) {
-      const q = String(queryOptions.search);
+      const q = escapeRegex(String(queryOptions.search));
       aggregatePipeline.push({
         $match: {
           $or: [
@@ -127,10 +128,12 @@ export class CustomAttendanceRepository {
       sortStage = { eventDate: 1, startTime: 1 };
     } else if (queryOptions.sortBy === 'name') {
       sortStage = { sessionTitle: 1 };
+    } else if (queryOptions.sortBy === 'started') {
+      sortStage = { startTime: -1 };
     } else if (queryOptions.sortBy === 'percentage') {
       sortStage = { attendancePercentage: -1 };
     }
-    aggregatePipeline.push({ $sort: sortStage });
+    aggregatePipeline.push({ $sort: sortStage }, { $limit: queryOptions.limit });
 
     return CustomAttendanceSession.aggregate(aggregatePipeline);
   }

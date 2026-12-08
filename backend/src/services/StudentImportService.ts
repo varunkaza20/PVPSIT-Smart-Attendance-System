@@ -2,6 +2,7 @@ import { Student } from '../models/Student';
 import { StudentRepository } from '../repositories/StudentRepository';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { TermService } from './TermService';
+import { syncStudentNames } from './studentSync';
 
 export interface ImportRow {
   rollNumber: string;
@@ -28,7 +29,7 @@ const toRow = (raw: any): ImportRow => {
     rollNumber: text(raw?.rollNumber).toUpperCase(),
     firstName: text(raw?.firstName),
     lastName: text(raw?.lastName),
-    fullName: text(raw?.fullName),
+    fullName: text(raw?.fullName) || `${text(raw?.firstName)} ${text(raw?.lastName)}`.trim(),
     section: text(raw?.section).toUpperCase(),
     year: Number(raw?.year),
     department: text(raw?.department),
@@ -50,8 +51,11 @@ export class StudentImportService {
    *  - new (and previously deactivated) students join the current semester
    *  - active students keep their year and semester (use "Move to next semester" or Edit to change them)
    *  - graduated students are left alone
+   *
+   * With `keepExisting` (training / FDP program lists) students who are already registered are not
+   * touched at all: joining a program must not move them out of their own class.
    */
-  async importStudents(rawRows: unknown[]) {
+  async importStudents(rawRows: unknown[], { keepExisting = false } = {}) {
     await this.termService.assertNotChanging();
     const term = await this.termService.getCurrentTerm();
     const byRoll = new Map(rawRows.map(toRow).map((r) => [r.rollNumber, r]));
@@ -62,11 +66,16 @@ export class StudentImportService {
     const graduated: string[] = [];
     const keptYear: string[] = [];
     const writes: any[] = [];
+    const alreadyRegistered: string[] = [];
 
     for (const row of byRoll.values()) {
       const current = existing.get(row.rollNumber);
       if (current?.graduatedIn) {
         graduated.push(row.rollNumber);
+        continue;
+      }
+      if (keepExisting && current?.isActive) {
+        alreadyRegistered.push(row.rollNumber);
         continue;
       }
       if (term && current?.isActive) {
@@ -79,10 +88,16 @@ export class StudentImportService {
     }
 
     if (writes.length) await this.studentRepo.bulkUpsert(writes);
+    await syncStudentNames(
+      writes
+        .filter((w) => existing.has(w.rollNumber))
+        .map((w) => ({ rollNumber: w.rollNumber, from: existing.get(w.rollNumber)!.fullName, to: w.fullName }))
+    );
 
     const notes: string[] = [];
     const list = (rolls: string[]) => rolls.slice(0, 5).join(', ') + (rolls.length > 5 ? ', ...' : '');
     if (graduated.length) notes.push(`${graduated.length} already graduated and were skipped: ${list(graduated)}`);
+    if (alreadyRegistered.length) notes.push(`${alreadyRegistered.length} are already registered and stay in their own class: ${list(alreadyRegistered)}`);
     if (keptYear.length) notes.push(`${keptYear.length} are already in another year and were not moved: ${list(keptYear)}`);
 
     return { imported: writes.length, skippedGraduated: graduated.length, keptYear: keptYear.length, notes };

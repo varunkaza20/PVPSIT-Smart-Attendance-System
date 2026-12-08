@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { AdminController } from '../controllers/AdminController';
 import { BlockListController } from '../controllers/BlockListController';
+import { LabelController } from '../controllers/LabelController';
 import { TermController } from '../controllers/TermController';
 import { authenticateJWT, authorizeAdmin } from '../middlewares/authMiddleware';
 import { validateFields } from '../middlewares/validationMiddleware';
@@ -10,7 +11,8 @@ const router = Router();
 const controller = new AdminController();
 const blockList = new BlockListController();
 const term = new TermController();
-const upload = multer({ storage: multer.memoryStorage() });
+const labels = new LabelController();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // Protect all routes under this admin router
 router.use(authenticateJWT);
@@ -28,6 +30,12 @@ router.put('/students/:id', controller.updateStudent);
 router.delete('/students/:id', controller.deleteStudent);
 router.post('/students/import', upload.single('file'), controller.importStudents);
 router.post('/students/import-raw', validateFields(['studentRecords']), controller.importRawStudents);
+
+// Student labels
+router.post('/labels/assign', validateFields(['rollNumbers', 'label']), labels.assign);
+router.post('/labels/unassign', validateFields(['rollNumbers', 'label']), labels.unassign);
+router.put('/labels', validateFields(['from', 'to']), labels.rename);
+router.delete('/labels', validateFields(['label']), labels.remove);
 
 // Academic term (current year + semester, moving students forward)
 router.get('/term', term.status);

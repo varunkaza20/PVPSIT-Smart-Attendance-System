@@ -1,6 +1,6 @@
 import { SettingsRepository } from '../repositories/SettingsRepository';
 import { ISettings } from '../models/Settings';
-import { CustomError } from '../middlewares/errorMiddleware';
+import { readNumber, readText } from '../utils/input';
 
 /** The term fields are deliberately absent: they only change through TermService. */
 const EDITABLE = [
@@ -25,14 +25,16 @@ export class SettingsService {
     for (const key of EDITABLE) {
       if (input?.[key] !== undefined) data[key] = input[key];
     }
-    if (data.minClassesForDefaulter !== undefined) {
-      const n = Number(data.minClassesForDefaulter);
-      if (!Number.isInteger(n) || n < 0 || n > 100) {
-        const err: CustomError = new Error('Minimum classes must be a whole number from 0 to 100.');
-        err.statusCode = 400;
-        throw err;
-      }
-      data.minClassesForDefaulter = n;
+    const numbers = [
+      ['minClassesForDefaulter', 'Minimum classes', 0, 100],
+      ['attendanceThreshold', 'Attendance threshold', 0, 100],
+      ['sessionTimeout', 'Session timeout', 1, 1440]
+    ] as const;
+    for (const [key, name, min, max] of numbers) {
+      if (data[key] !== undefined) data[key] = readNumber(data[key], name, min, max);
+    }
+    for (const [key, name] of [['collegeName', 'College name'], ['collegeShortName', 'College short name'], ['timezone', 'Timezone']] as const) {
+      if (data[key] !== undefined) data[key] = readText(data[key], name);
     }
     return this.settingsRepo.updateSettings(data as Partial<ISettings>);
   }
