@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { Upload, Trash, Pencil, Users, Info, ShieldAlert, Plus, UserCheck, Ban } from 'lucide-react';
 import { BlockListTab } from './BlockListTab';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { useCurrentTerm } from '../../hooks/useCurrentTerm';
 
 interface IStudent {
   _id: string;
@@ -22,6 +23,7 @@ interface IStudent {
 
 export const StudentManagement: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'roster' | 'bulk-import' | 'custom-list' | 'block-list'>('roster');
+  const { term } = useCurrentTerm();
   const [students, setStudents] = useState<IStudent[]>([]);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState({
@@ -41,6 +43,7 @@ export const StudentManagement: React.FC = () => {
     lastName: '',
     section: '',
     year: 4,
+    semester: 1,
     department: 'CSE',
     regulation: 'PVPS19'
   });
@@ -117,6 +120,7 @@ export const StudentManagement: React.FC = () => {
       lastName: std.lastName,
       section: std.section,
       year: std.year,
+      semester: std.semester,
       department: std.department,
       regulation: std.regulation
     });
@@ -269,11 +273,9 @@ export const StudentManagement: React.FC = () => {
         fullName: item.studentName,
         section: customListConfig.sectionName.toUpperCase(),
         year: Number(customListConfig.year),
-        semester: 1, // Default to 1 as semester is removed from students
         department: customListConfig.department,
         regulation: customListConfig.regulation,
-        admissionYear: Number(customListConfig.admissionYear),
-        isActive: true
+        admissionYear: Number(customListConfig.admissionYear)
       };
     });
 
@@ -282,7 +284,8 @@ export const StudentManagement: React.FC = () => {
         studentRecords
       });
       if (res.data.success) {
-        toast.success(`Registered ${studentRecords.length} custom program students!`);
+        toast.success(`Registered ${res.data.data.imported} custom program students!`);
+        res.data.data.notes.forEach((note: string) => toast(note, { duration: 8000 }));
         setRawStudentList('');
         setActiveTab('roster');
         setFilters({
@@ -349,7 +352,7 @@ export const StudentManagement: React.FC = () => {
             <h3 className="font-bold text-pvpsit-blue text-sm">Class Roster Filters</h3>
             <div className="space-y-3">
               <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Class Year</label>
                 <select
                   className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                   value={filters.year}
@@ -401,6 +404,7 @@ export const StudentManagement: React.FC = () => {
                         <th className="px-6 py-3.5">Roll Number</th>
                         <th className="px-6 py-3.5">Student Name</th>
                         <th className="px-6 py-3.5">Section</th>
+                        <th className="px-6 py-3.5">Sem</th>
                         <th className="px-6 py-3.5">Regulation</th>
                         <th className="px-6 py-3.5 text-right">Actions</th>
                       </tr>
@@ -411,6 +415,17 @@ export const StudentManagement: React.FC = () => {
                           <td className="px-6 py-3 font-semibold text-pvpsit-dark">{std.rollNumber}</td>
                           <td className="px-6 py-3 font-medium">{std.fullName}</td>
                           <td className="px-6 py-3 text-slate-600">{std.section}</td>
+                          <td className="px-6 py-3 text-slate-600">
+                            {std.semester}
+                            {term && std.semester !== term.semester && (
+                              <span
+                                className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                title="Not in this semester's classes. Rejoins when this semester comes round again."
+                              >
+                                Detained
+                              </span>
+                            )}
+                          </td>
                           <td className="px-6 py-3 text-slate-500">{std.regulation}</td>
                           <td className="px-6 py-3 text-right space-x-2">
                             <button
@@ -486,7 +501,7 @@ export const StudentManagement: React.FC = () => {
               </div>
               {uploadResult.reasons.length > 0 && (
                 <div className="border-t border-slate-200 pt-2 mt-2">
-                  <span className="font-bold text-slate-500 block mb-1">Skip reasons:</span>
+                  <span className="font-bold text-slate-500 block mb-1">Notes:</span>
                   <ul className="list-disc pl-4 space-y-0.5 text-slate-400 text-[10px]">
                     {uploadResult.reasons.map((r: string, idx: number) => (
                       <li key={idx}>{r}</li>
@@ -645,7 +660,7 @@ export const StudentManagement: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Academic Year</label>
+                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Class Year</label>
                 <select
                   className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50"
                   value={importConfig.year}
@@ -655,6 +670,11 @@ export const StudentManagement: React.FC = () => {
                   <option value={3}>III Year</option>
                   <option value={4}>IV Year</option>
                 </select>
+                {term && (
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    New students join {term.academicYear}, Semester {term.semester}. Students already registered keep their year and semester.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -765,17 +785,32 @@ export const StudentManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Academic Year</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
-                  value={editForm.year}
-                  onChange={(e) => setEditForm({ ...editForm, year: Number(e.target.value) })}
-                >
-                  <option value={2}>II Year</option>
-                  <option value={3}>III Year</option>
-                  <option value={4}>IV Year</option>
-                </select>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Class Year</label>
+                  <select
+                    aria-label="Class year"
+                    className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
+                    value={editForm.year}
+                    onChange={(e) => setEditForm({ ...editForm, year: Number(e.target.value) })}
+                  >
+                    <option value={2}>II Year</option>
+                    <option value={3}>III Year</option>
+                    <option value={4}>IV Year</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Semester</label>
+                  <select
+                    aria-label="Semester"
+                    className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
+                    value={editForm.semester}
+                    onChange={(e) => setEditForm({ ...editForm, semester: Number(e.target.value) })}
+                  >
+                    <option value={1}>Semester 1</option>
+                    <option value={2}>Semester 2</option>
+                  </select>
+                </div>
               </div>
 
               <div className="px-6 py-4 border-t border-pvpsit-border flex items-center justify-end space-x-3 -mx-6 -mb-6 bg-slate-50 mt-6">

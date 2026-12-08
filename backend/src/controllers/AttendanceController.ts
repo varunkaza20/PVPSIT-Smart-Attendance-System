@@ -2,6 +2,9 @@ import { Response, NextFunction } from 'express';
 import { AttendanceService } from '../services/AttendanceService';
 import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
+import { AttendanceSession } from '../models/AttendanceSession';
+import { assertSessionAccess } from '../utils/sessionAccess';
+import { reopenSession } from '../utils/sessionReview';
 
 export class AttendanceController {
   private attendanceService = new AttendanceService();
@@ -56,6 +59,7 @@ export class AttendanceController {
   processScan = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId, rollNumber } = req.body;
+      await assertSessionAccess(AttendanceSession, sessionId, req.user);
       const result = await this.attendanceService.processScan(sessionId, rollNumber);
       return res.status(200).json(result);
     } catch (error) {
@@ -66,6 +70,7 @@ export class AttendanceController {
   endSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId } = req.body;
+      await assertSessionAccess(AttendanceSession, sessionId, req.user);
       const result = await this.attendanceService.endSession(sessionId);
       return res.status(200).json({
         success: true,
@@ -76,9 +81,21 @@ export class AttendanceController {
     }
   };
 
+  reopen = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { sessionId } = req.body;
+      await assertSessionAccess(AttendanceSession, sessionId, req.user);
+      await reopenSession(AttendanceSession, sessionId);
+      return res.status(200).json({ success: true, message: 'Scanning resumed.' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   finalizeSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId, reviewDecisions } = req.body; // array of { rollNumber, finalDecision }
+      await assertSessionAccess(AttendanceSession, sessionId, req.user);
       const session = await this.attendanceService.finalizeSession(sessionId, reviewDecisions || []);
       return res.status(200).json({
         success: true,

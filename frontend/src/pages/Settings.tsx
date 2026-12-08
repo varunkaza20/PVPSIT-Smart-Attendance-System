@@ -2,8 +2,11 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Sliders, Save, Info } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { TermPanel } from '../components/TermPanel';
 
 export const Settings: React.FC = () => {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
@@ -12,7 +15,8 @@ export const Settings: React.FC = () => {
     attendanceThreshold: 75,
     timezone: 'Asia/Kolkata',
     sessionTimeout: 50,
-    enableScannerSound: false
+    enableScannerSound: false,
+    minClassesForDefaulter: 5
   });
 
   const fetchSettings = async () => {
@@ -26,7 +30,8 @@ export const Settings: React.FC = () => {
           attendanceThreshold: res.data.data.attendanceThreshold,
           timezone: res.data.data.timezone,
           sessionTimeout: res.data.data.sessionTimeout,
-          enableScannerSound: res.data.data.enableScannerSound
+          enableScannerSound: res.data.data.enableScannerSound,
+          minClassesForDefaulter: res.data.data.minClassesForDefaulter ?? 5
         });
       }
     } catch (err) {
@@ -48,8 +53,8 @@ export const Settings: React.FC = () => {
       if (res.data.success) {
         toast.success('System settings saved successfully!');
       }
-    } catch (err) {
-      toast.error('Failed to save settings.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to save settings.');
     } finally {
       setSaving(false);
     }
@@ -74,6 +79,8 @@ export const Settings: React.FC = () => {
           <p className="text-xs text-slate-500 mt-1">Configure global application variables and thresholds.</p>
         </div>
       </div>
+
+      {user?.role === 'ADMIN' && <TermPanel />}
 
       {/* FORM CARD */}
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border shadow-sm overflow-hidden">
@@ -140,6 +147,20 @@ export const Settings: React.FC = () => {
                 onChange={(e) => setFormData({ ...formData, sessionTimeout: Number(e.target.value) })}
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Classes held before defaulters are blocked</label>
+            <input
+              type="number"
+              required
+              min="0"
+              max="100"
+              className="w-full px-4 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+              value={formData.minClassesForDefaulter}
+              onChange={(e) => setFormData({ ...formData, minClassesForDefaulter: Number(e.target.value) })}
+            />
+            <p className="text-xs text-slate-400 mt-1">Counted per student, within the current semester.</p>
           </div>
 
           <div className="flex items-center border-t border-slate-100 pt-6">

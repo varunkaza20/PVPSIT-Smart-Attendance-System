@@ -7,6 +7,8 @@ interface ScannerInputProps {
   placeholder?: string;
 }
 
+const MAX_SCANNER_KEY_GAP_MS = 50;
+
 /**
  * Compact Zebra-compatible Barcode Scanner Input.
  * 
@@ -16,12 +18,14 @@ interface ScannerInputProps {
 export const ScannerInput: React.FC<ScannerInputProps> = ({
   onScan,
   enabled,
-  placeholder = 'Scan ID or type here...'
+  placeholder = 'Scan ID, or type + Enter'
 }) => {
   const [value, setValue] = useState('');
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastInputRef = useRef(0);
+  const typedByHandRef = useRef(false);
 
   // 1. Initial focus when enabled
   useEffect(() => {
@@ -116,6 +120,15 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
     const newValue = e.target.value;
     setValue(newValue);
 
+    // Scanners send characters a few ms apart; a slower gap or a deletion means a person is typing
+    const now = performance.now();
+    if (value === '') {
+      typedByHandRef.current = false;
+    } else if (newValue.length < value.length || now - lastInputRef.current > MAX_SCANNER_KEY_GAP_MS) {
+      typedByHandRef.current = true;
+    }
+    lastInputRef.current = now;
+
     if (timerRef.current) {
       clearTimeout(timerRef.current);
     }
@@ -127,8 +140,9 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
       return;
     }
 
-    // Fallback: Auto-submit after 100ms of inactivity
-    if (cleanValue.length >= 5) {
+    // Fallback for scanners without an Enter suffix: auto-submit after 100ms of inactivity.
+    // Hand-typed input waits for Enter.
+    if (!typedByHandRef.current && cleanValue.length >= 5) {
       timerRef.current = setTimeout(() => {
         processBarcode(cleanValue);
         timerRef.current = null;

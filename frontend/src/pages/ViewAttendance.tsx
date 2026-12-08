@@ -18,6 +18,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
+import { useCurrentTerm } from '../hooks/useCurrentTerm';
 
 interface IFaculty {
   _id: string;
@@ -106,6 +107,14 @@ export const ViewAttendance: React.FC = () => {
     faculty: '',
     subject: ''
   });
+  // Start on the current term; wait for it so the first list is not for the wrong one
+  const { term, loaded: termLoaded } = useCurrentTerm();
+  const [termApplied, setTermApplied] = useState(false);
+  useEffect(() => {
+    if (!termLoaded) return;
+    if (term) setFilters((prev) => ({ ...prev, academicYear: term.academicYear, semester: String(term.semester) }));
+    setTermApplied(true);
+  }, [termLoaded, term]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
@@ -192,10 +201,10 @@ export const ViewAttendance: React.FC = () => {
 
   // Trigger fetches
   useEffect(() => {
-    if (activeTab === 'regular') {
+    if (activeTab === 'regular' && termApplied) {
       fetchSessions();
     }
-  }, [filters, activeTab]);
+  }, [filters, activeTab, termApplied]);
 
   useEffect(() => {
     if (activeTab === 'custom') {

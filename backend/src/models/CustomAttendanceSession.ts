@@ -17,6 +17,16 @@ export interface ICustomAttendanceSession extends Document {
   semester?: number;
   section?: string;
   attendance: IAttendanceRecord[];
+  editedBy?: Types.ObjectId;
+  editedAt?: Date;
+  editHistory: {
+    rollNumber: string; // custom rosters may include students without a database record
+    previousStatus: 'PRESENT' | 'ABSENT';
+    newStatus: 'PRESENT' | 'ABSENT';
+    reason: string;
+    editedBy: Types.ObjectId;
+    editedAt: Date;
+  }[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -57,7 +67,19 @@ const CustomAttendanceSessionSchema = new Schema<ICustomAttendanceSession>(
     year: { type: Number },
     semester: { type: Number },
     section: { type: String },
-    attendance: [CustomAttendanceRecordSchema]
+    attendance: [CustomAttendanceRecordSchema],
+    editedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    editedAt: { type: Date },
+    editHistory: [
+      {
+        rollNumber: { type: String, required: true },
+        previousStatus: { type: String, enum: ['PRESENT', 'ABSENT'], required: true },
+        newStatus: { type: String, enum: ['PRESENT', 'ABSENT'], required: true },
+        reason: { type: String, required: true },
+        editedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        editedAt: { type: Date, required: true, default: Date.now }
+      }
+    ]
   },
   { timestamps: true }
 );

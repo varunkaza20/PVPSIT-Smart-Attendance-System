@@ -5,6 +5,7 @@ import { Subject } from '../models/Subject';
 import { Student } from '../models/Student';
 import { SettingsRepository } from '../repositories/SettingsRepository';
 import { CustomError } from '../middlewares/errorMiddleware';
+import { isAcademicYear, termFromSettings } from '../utils/term';
 import { REPORT_PERIODS, ReportPeriod, formatLocalDate, resolveRange } from '../utils/reportPeriod';
 import {
   SessionRow,
@@ -113,23 +114,29 @@ export class ReportService {
     const subjectFilter: any = { isActive: true };
     const studentFilter: any = { isActive: true };
     if (year) { subjectFilter.year = year; studentFilter.year = year; }
-    if (semester) { subjectFilter.semester = semester; studentFilter.semester = semester; }
+    if (semester) subjectFilter.semester = semester;
 
-    const [subjects, studentSections] = await Promise.all([
+    // Sections come from current students (any semester) plus past classes, so old terms stay selectable
+    const sessionFilter: any = {};
+    if (year) sessionFilter.year = year;
+    if (semester) sessionFilter.semester = semester;
+
+    const [subjects, studentSections, sessionSections, sessionYears, settings] = await Promise.all([
       Subject.find(subjectFilter)
         .select('subjectCode subjectName shortName isLaboratory year semester')
         .sort({ subjectName: 1 })
         .lean(),
-      Student.distinct('section', studentFilter)
+      Student.distinct('section', studentFilter),
+      AttendanceSession.distinct('section', sessionFilter),
+      AttendanceSession.distinct('academicYear'),
+      this.settingsRepo.getSettings()
     ]);
 
-    let sections: string[] = (studentSections as string[]).filter(Boolean);
-    if (sections.length === 0) {
-      const sessionFilter: any = {};
-      if (year) sessionFilter.year = year;
-      if (semester) sessionFilter.semester = semester;
-      sections = ((await AttendanceSession.distinct('section', sessionFilter)) as string[]).filter(Boolean);
-    }
+    const sections = Array.from(new Set([...(studentSections as string[]), ...(sessionSections as string[])])).filter(Boolean);
+    const currentTerm = termFromSettings(settings);
+    const academicYears = Array.from(
+      new Set([...(sessionYears as string[]), ...(currentTerm ? [currentTerm.academicYear] : [])])
+    ).filter(Boolean).sort().reverse();
     sections.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
     return {
@@ -140,7 +147,9 @@ export class ReportService {
         shortName: s.shortName,
         isLaboratory: !!s.isLaboratory
       })),
-      sections
+      sections,
+      academicYears,
+      currentTerm
     };
   }
 
@@ -282,14 +291,19 @@ export class ReportService {
 
   // ---------- DEFAULTERS (regular classes only) ----------
   async getDefaultersReport(f: {
-    year?: unknown; semester?: unknown; section?: unknown; subjectId?: unknown; threshold?: unknown;
+    academicYear?: unknown; year?: unknown; semester?: unknown; section?: unknown; subjectId?: unknown; threshold?: unknown;
   }) {
     const year = this.optionalInt(f.year, 'year', [2, 3, 4]);
-    const semester = this.optionalInt(f.semester, 'semester', [1, 2]);
+    const requestedSemester = this.optionalInt(f.semester, 'semester', [1, 2]);
     const section = this.optionalSection(f.section);
     const subjectId = this.optionalObjectId(f.subjectId, 'subject');
+    if (f.academicYear && !isAcademicYear(f.academicYear)) throw badRequest('Invalid academic year.');
 
     const settings = await this.settingsRepo.getSettings();
+    // Attendance is judged per semester, so default to the current one
+    const currentTerm = termFromSettings(settings);
+    const academicYear = (f.academicYear as string) || currentTerm?.academicYear;
+    const semester = requestedSemester ?? currentTerm?.semester;
     let threshold = settings.attendanceThreshold;
     if (f.threshold !== undefined && f.threshold !== null && f.threshold !== '') {
       const t = Number(f.threshold);
@@ -298,6 +312,7 @@ export class ReportService {
     }
 
     const match: any = { sessionStatus: 'COMPLETED' };
+    if (academicYear) match.academicYear = academicYear;
     if (year) match.year = year;
     if (semester) match.semester = semester;
     if (section) match.section = section;
@@ -338,6 +353,7 @@ export class ReportService {
     const percentages = students.map(s => s.attendancePercentage);
 
     return {
+      term: { academicYear: academicYear || null, semester: semester || null },
       summary: {
         totalStudents: students.length,
         defaulters: defaulters.length,

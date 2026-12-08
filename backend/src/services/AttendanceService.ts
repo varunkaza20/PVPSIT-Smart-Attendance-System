@@ -8,14 +8,9 @@ import { CustomError } from '../middlewares/errorMiddleware';
 import { ioEmitter } from '../socket/socket';
 import { BlockListService } from './BlockListService';
 import { buildReviewList, markBlockedAttempt } from '../utils/sessionReview';
-
-const getAcademicYear = (date: Date = new Date()): string => {
-  const year = date.getFullYear();
-  const month = date.getMonth(); // 0-indexed (5 = June)
-  const startYear = month >= 5 ? year : year - 1;
-  const endYearShort = String(startYear + 1).slice(2);
-  return `${startYear}-${endYearShort}`;
-};
+import { getAutoEndTime } from '../utils/sessionDeadline';
+import { academicYearFromDate } from '../utils/term';
+import { TermService } from './TermService';
 
 export class AttendanceService {
   private blockList = new BlockListService();
@@ -23,6 +18,7 @@ export class AttendanceService {
   private studentRepo = new StudentRepository();
   private timetableRepo = new TimetableRepository();
   private settingsRepo = new SettingsRepository();
+  private termService = new TermService();
 
   private async generateSessionCode(): Promise<string> {
     const currentYear = new Date().getFullYear().toString();
@@ -63,9 +59,29 @@ export class AttendanceService {
       err.statusCode = 400;
       throw err;
     }
+    if (String(timetable.facultyId) !== facultyId) {
+      const err: CustomError = new Error('This class is assigned to another faculty member.');
+      err.statusCode = 403;
+      throw err;
+    }
 
-    // Load active students for this year, semester, section
-    const students = await this.studentRepo.findBySection(year, semester, section);
+    // The slot decides who the class is; the request must agree with it
+    if (timetable.year !== year || timetable.semester !== semester || timetable.section.toUpperCase() !== String(section).toUpperCase()) {
+      const err: CustomError = new Error('The selected class does not match the chosen year, semester and section.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    await this.termService.assertNotChanging();
+    const term = await this.termService.getCurrentTerm();
+    if (term && (timetable.academicYear !== term.academicYear || timetable.semester !== term.semester)) {
+      const err: CustomError = new Error(`That timetable slot is not part of ${term.academicYear} Semester ${term.semester}.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    // Load active students for this year, section (and semester, once the term is set)
+    const students = await this.studentRepo.findBySection(year, section, term?.semester);
     if (students.length === 0) {
       const err: CustomError = new Error(`No active students found in Year ${year}, Sem ${semester}, Sec ${section}.`);
       err.statusCode = 404;
@@ -94,7 +110,7 @@ export class AttendanceService {
       subjectId: timetable.subjectId as any,
       laboratoryId: timetable.laboratoryId ? (timetable.laboratoryId as any) : undefined,
       timetableId: timetable._id as any,
-      academicYear: getAcademicYear(),
+      academicYear: term?.academicYear ?? academicYearFromDate(),
       year,
       semester,
       section,
@@ -122,12 +138,16 @@ export class AttendanceService {
   }
 
   /**
-   * Overall regular-class attendance of one student across ALL completed sessions
-   * (same definition the Defaulters report uses). Returns null if they have no completed classes yet.
+   * One student's regular-class attendance in one semester (the same definition the Defaulters
+   * report uses). Returns null if they have no completed classes in it yet.
    */
-  async getOverallAttendance(rollNumber: string): Promise<{ classes: number; present: number; percentage: number } | null> {
+  async getSemesterAttendance(
+    rollNumber: string,
+    academicYear: string,
+    semester: number
+  ): Promise<{ classes: number; present: number; percentage: number } | null> {
     const rows = await AttendanceSession.aggregate([
-      { $match: { sessionStatus: 'COMPLETED' } },
+      { $match: { sessionStatus: 'COMPLETED', academicYear, semester } },
       { $unwind: '$attendance' },
       { $match: { 'attendance.rollNumber': rollNumber } },
       {
@@ -188,9 +208,9 @@ export class AttendanceService {
     // Defaulters are blocked from scanning: nothing about their attendance record changes.
     const [settings, overall] = await Promise.all([
       this.settingsRepo.getSettings(),
-      this.getOverallAttendance(studentRecord.rollNumber)
+      this.getSemesterAttendance(studentRecord.rollNumber, session.academicYear, session.semester)
     ]);
-    if (overall && overall.percentage < settings.attendanceThreshold) {
+    if (overall && overall.classes >= settings.minClassesForDefaulter && overall.percentage < settings.attendanceThreshold) {
       ioEmitter.emitMovementUpdated(sessionId, {
         timestamp,
         rollNumber: studentRecord.rollNumber,
@@ -626,31 +646,24 @@ export class AttendanceService {
     return { success: true, message: 'Attendance session permanently deleted.' };
   }
 
+  /**
+   * Closes sessions left open an hour past the class (including ones stuck in review).
+   * Undecided students become ABSENT; faculty can correct this later in View Attendance.
+   */
   async checkAndAutoEndSessions(): Promise<void> {
     try {
-      const activeSessions = await AttendanceSession.find({ sessionStatus: 'ACTIVE', sessionType: 'REGULAR' })
-        .populate('timetableId');
+      const openSessions = await AttendanceSession.find({
+        sessionStatus: { $in: ['ACTIVE', 'ENDING'] },
+        sessionType: 'REGULAR'
+      }).populate('timetableId');
 
       const now = new Date();
 
-      for (const session of activeSessions) {
-        const timetable = session.timetableId as any;
-        if (!timetable) continue;
+      for (const session of openSessions) {
+        if (now < getAutoEndTime(session.startTime, session.timetableId as any)) continue;
 
-        // Condition 1: Elapsed duration exceeded
-        const elapsedMinutes = (now.getTime() - session.startTime.getTime()) / (60 * 1000);
-        const durationExceeded = elapsedMinutes >= timetable.duration;
-
-        // Condition 2: Clock time exceeds slot endTime
-        const [hours, minutes] = timetable.endTime.split(':').map(Number);
-        const slotEndTime = new Date(now);
-        slotEndTime.setHours(hours, minutes, 0, 0);
-        const slotTimeExceeded = now >= slotEndTime;
-
-        if (durationExceeded || slotTimeExceeded) {
-          console.log(`[Auto-End] Session ${session.sessionCode} has exceeded stipulated time. Auto-finalizing...`);
-          await this.finalizeSession(session._id.toString(), []);
-        }
+        console.log(`[Auto-End] Session ${session.sessionCode} is overdue. Auto-finalizing...`);
+        await this.finalizeSession(session._id.toString(), []);
       }
     } catch (err) {
       console.error('Error during auto-ending of sessions:', err);

@@ -128,6 +128,8 @@ export interface DefaultersReportData {
 export interface FilterOptions {
   subjects: { id: string; code: string; name: string; shortName: string; isLaboratory: boolean }[];
   sections: string[];
+  academicYears: string[];
+  currentTerm: { academicYear: string; semester: number } | null;
 }
 
 export interface ExportTable {

@@ -7,6 +7,7 @@ import { HeaderActions } from '../components/HeaderActions';
 import { playErrorBeep, preloadErrorBeep } from '../utils/errorBeep';
 import { ScanBlockedPopup, BlockedScanInfo } from '../components/ScanBlockedPopup';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
+import { useCurrentTerm } from '../hooks/useCurrentTerm';
 import {
   Play,
   AlertCircle,
@@ -96,6 +97,13 @@ export const RegularAttendance: React.FC = () => {
     timetableId: ''
   });
 
+  const { term } = useCurrentTerm();
+  // Only used when there is no class today; otherwise the first class fills in the form
+  useEffect(() => {
+    if (term && schedule.length === 0) setSetupConfig((prev) => ({ ...prev, semester: term.semester }));
+  }, [term, schedule.length]);
+  const sectionOptions = Array.from(new Set(['S1', 'S2', 'S3', 'S4', ...schedule.map((s) => s.section)]));
+
   // Stage 2 (Live Session) states
   const [searchQuery, setSearchQuery] = useState('');
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
@@ -157,7 +165,11 @@ export const RegularAttendance: React.FC = () => {
           else if (r.status === 'AWAY') away++;
         });
         setStats({ total: active.totalStudents, present, absent, away });
+        // Refreshed or reconnected mid-review: show the review again
+        if (active.sessionStatus === 'ENDING') requestEndSession(active._id);
       } else {
+        setSession(null); // it may have ended while we were disconnected
+        setShowReviewModal(false);
         fetchTodaySchedule();
       }
     } catch (err) {
@@ -208,7 +220,13 @@ export const RegularAttendance: React.FC = () => {
     const socket = io();
     socketRef.current = socket;
 
-    socket.emit('joinSession', session._id);
+    // Rooms are lost when the connection drops, so join on every (re)connect
+    let hasConnected = false;
+    socket.on('connect', () => {
+      socket.emit('joinSession', session._id);
+      if (hasConnected) checkActiveSession(); // pick up anything missed while offline
+      hasConnected = true;
+    });
 
     socket.on('studentScanned', (data: any) => {
       // Flash highlight updated row
@@ -251,7 +269,8 @@ export const RegularAttendance: React.FC = () => {
     });
 
     socket.on('sessionCompleted', () => {
-      toast.success('Session completed by administrator / external source.');
+      toast.success('Attendance session has been completed.');
+      setShowReviewModal(false);
       setSession(null);
       fetchTodaySchedule();
     });
@@ -259,7 +278,7 @@ export const RegularAttendance: React.FC = () => {
     return () => {
       socket.disconnect();
     };
-  }, [session]);
+  }, [session?._id]);
 
   // 3. Setup running session timer
   useEffect(() => {
@@ -328,10 +347,9 @@ export const RegularAttendance: React.FC = () => {
     }
   };
 
-  const handleEndSession = async () => {
-    if (!session) return;
+  const requestEndSession = async (sessionId: string) => {
     try {
-      const res = await axios.post('/api/attendance/end', { sessionId: session._id });
+      const res = await axios.post('/api/attendance/end', { sessionId });
       if (res.data.success) {
         if (res.data.needsReview) {
           setAwayStudents(res.data.awayStudents);
@@ -350,6 +368,21 @@ export const RegularAttendance: React.FC = () => {
       }
     } catch (err) {
       toast.error('Failed to end attendance session.');
+    }
+  };
+
+  const handleEndSession = () => {
+    if (session) requestEndSession(session._id);
+  };
+
+  // Closing the review without submitting puts the session back into scanning
+  const handleCancelReview = async () => {
+    if (!session) return;
+    try {
+      await axios.post('/api/attendance/reopen', { sessionId: session._id });
+      setShowReviewModal(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Could not resume scanning.');
     }
   };
 
@@ -437,10 +470,9 @@ export const RegularAttendance: React.FC = () => {
                   value={setupConfig.section}
                   onChange={(e) => setSetupConfig({ ...setupConfig, section: e.target.value })}
                 >
-                  <option value="S1">Section 1</option>
-                  <option value="S2">Section 2</option>
-                  <option value="S3">Section 3</option>
-                  {setupConfig.year !== 4 && <option value="S4">Section 4</option>}
+                  {sectionOptions.map((sec) => (
+                    <option key={sec} value={sec}>{/^S\d+$/.test(sec) ? `Section ${sec.slice(1)}` : sec}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -631,7 +663,7 @@ export const RegularAttendance: React.FC = () => {
                           </td>
                           <td className="px-4 py-3 font-semibold">{std.scans.length}</td>
                           <td className="px-4 py-3 text-slate-500">
-                            {std.lastScanTime ? new Date(std.lastScanTime).toLocaleTimeString() : '-'}
+                            {std.scans.length ? new Date(std.scans[std.scans.length - 1].timestamp).toLocaleTimeString() : '-'}
                           </td>
                           <td className="px-4 py-3 text-slate-600">{std.totalAwayMinutes} mins</td>
                         </tr>
@@ -743,7 +775,7 @@ export const RegularAttendance: React.FC = () => {
               <div className="px-6 py-4 border-t border-pvpsit-border flex items-center justify-end space-x-3 -mx-6 -mb-6 bg-slate-50 mt-6">
                 <button
                   type="button"
-                  onClick={() => setShowReviewModal(false)}
+                  onClick={handleCancelReview}
                   className="px-4 py-2 text-xs font-medium border border-slate-200 rounded-lg text-slate-700 bg-white hover:bg-slate-100"
                 >
                   Cancel

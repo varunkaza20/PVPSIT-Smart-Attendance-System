@@ -2,9 +2,11 @@ import { Router, Response, NextFunction } from 'express';
 import { authenticateJWT, authorizeFaculty } from '../middlewares/authMiddleware';
 import { TimetableRepository } from '../repositories/TimetableRepository';
 import { AuthenticatedRequest } from '../types';
+import { TermService } from '../services/TermService';
 
 const router = Router();
 const timetableRepo = new TimetableRepository();
+const termService = new TermService();
 
 router.use(authenticateJWT);
 router.use(authorizeFaculty);
@@ -24,7 +26,7 @@ router.get('/timetable/today', async (req: AuthenticatedRequest, res: Response, 
       dayOfWeek = 1; // fallback to Monday for Sunday development testing
     }
 
-    const schedule = await timetableRepo.findByDay(dayOfWeek);
+    const schedule = await timetableRepo.findByFacultyAndDay(facultyId, dayOfWeek, await termService.getCurrentTerm());
     return res.status(200).json({
       success: true,
       data: schedule

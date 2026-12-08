@@ -2,12 +2,14 @@ import { Router } from 'express';
 import multer from 'multer';
 import { AdminController } from '../controllers/AdminController';
 import { BlockListController } from '../controllers/BlockListController';
+import { TermController } from '../controllers/TermController';
 import { authenticateJWT, authorizeAdmin } from '../middlewares/authMiddleware';
 import { validateFields } from '../middlewares/validationMiddleware';
 
 const router = Router();
 const controller = new AdminController();
 const blockList = new BlockListController();
+const term = new TermController();
 const upload = multer({ storage: multer.memoryStorage() });
 
 // Protect all routes under this admin router
@@ -26,6 +28,14 @@ router.put('/students/:id', controller.updateStudent);
 router.delete('/students/:id', controller.deleteStudent);
 router.post('/students/import', upload.single('file'), controller.importStudents);
 router.post('/students/import-raw', validateFields(['studentRecords']), controller.importRawStudents);
+
+// Academic term (current year + semester, moving students forward)
+router.get('/term', term.status);
+router.get('/term/setup-preview', term.previewSetup);
+router.get('/term/advance-preview', term.previewAdvance);
+router.post('/term/setup', validateFields(['academicYear', 'semester']), term.setup);
+router.post('/term/advance', validateFields(['expected', 'detained']), term.advance);
+router.post('/term/undo', validateFields(['changeId']), term.undo);
 
 // Block list (roll numbers that are not allowed to scan)
 router.get('/blocklist', blockList.list);

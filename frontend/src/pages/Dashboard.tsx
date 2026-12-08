@@ -135,21 +135,9 @@ export const Dashboard: React.FC = () => {
       let totalRecordsCount = 0;
 
       todays.forEach(s => {
-        if (s.isCustom) {
-          totalRecordsCount += s.totalStudents || 0;
-          const pres = s.presentCount !== undefined 
-            ? s.presentCount 
-            : (s.attendance ? s.attendance.filter((r: any) => r.status === 'PRESENT').length : 0);
-          presentCount += pres;
-        } else {
-          const attendanceList = s.attendance || [];
-          attendanceList.forEach(record => {
-            totalRecordsCount++;
-            if (record.status === 'PRESENT') {
-              presentCount++;
-            }
-          });
-        }
+        // Both session lists are summaries: they carry counts, not the attendance array
+        totalRecordsCount += s.totalStudents || 0;
+        presentCount += s.presentCount || 0;
       });
 
       let absentCount = totalRecordsCount - presentCount;
@@ -429,12 +417,8 @@ export const Dashboard: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 gap-4">
               {recentSessions.map((session) => {
-                const present = session.isCustom
-                  ? (session.presentCount !== undefined ? session.presentCount : (session.attendance ? session.attendance.filter((r: any) => r.status === 'PRESENT').length : 0))
-                  : (session.attendance ? session.attendance.filter((r: any) => r.status === 'PRESENT').length : 0);
-                const pct = session.isCustom && session.attendancePercentage !== undefined
-                  ? Math.round(session.attendancePercentage)
-                  : (session.totalStudents > 0 ? Math.round((present / session.totalStudents) * 100) : 0);
+                const present = session.presentCount || 0;
+                const pct = session.totalStudents > 0 ? Math.round((present / session.totalStudents) * 100) : 0;
                 
                 const timeStr = new Date(session.startTime).toLocaleTimeString('en-US', {
                   hour: '2-digit',

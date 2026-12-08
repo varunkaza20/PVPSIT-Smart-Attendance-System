@@ -416,6 +416,17 @@ export class CustomAttendanceService {
       throw err;
     }
 
+    if (session.sessionStatus === 'ACTIVE') {
+      const err: CustomError = new Error('Cannot edit an active session. End the session first.');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (newStatus !== 'PRESENT' && newStatus !== 'ABSENT') {
+      const err: CustomError = new Error('Status must be PRESENT or ABSENT.');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const record = session.attendance.find(
       (r) => r.rollNumber.toUpperCase() === rollNumber.toUpperCase()
     );
@@ -425,8 +436,22 @@ export class CustomAttendanceService {
       throw err;
     }
 
+    if (record.status === newStatus) return session;
+    const previousStatus = record.status === 'AWAY' ? 'PRESENT' : record.status;
+
     record.status = newStatus;
     record.finalDecision = newStatus;
+
+    session.editHistory.push({
+      rollNumber: record.rollNumber,
+      previousStatus,
+      newStatus,
+      reason,
+      editedBy: editedBy as any,
+      editedAt: new Date()
+    });
+    session.editedBy = editedBy as any;
+    session.editedAt = new Date();
 
     await session.save();
     return session;

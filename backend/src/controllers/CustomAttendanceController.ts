@@ -2,6 +2,9 @@ import { Response, NextFunction } from 'express';
 import { CustomAttendanceService } from '../services/CustomAttendanceService';
 import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
+import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
+import { assertSessionAccess } from '../utils/sessionAccess';
+import { reopenSession } from '../utils/sessionReview';
 
 export class CustomAttendanceController {
   private customService = new CustomAttendanceService();
@@ -61,6 +64,7 @@ export class CustomAttendanceController {
   processScan = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId, rollNumber } = req.body;
+      await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
       const result = await this.customService.processScan(sessionId, rollNumber);
       return res.status(200).json(result);
     } catch (error) {
@@ -71,6 +75,7 @@ export class CustomAttendanceController {
   endSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId } = req.body;
+      await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
       const result = await this.customService.endSession(sessionId);
       return res.status(200).json({
         success: true,
@@ -81,9 +86,21 @@ export class CustomAttendanceController {
     }
   };
 
+  reopen = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { sessionId } = req.body;
+      await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
+      await reopenSession(CustomAttendanceSession, sessionId);
+      return res.status(200).json({ success: true, message: 'Scanning resumed.' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   finalizeSession = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { sessionId, reviewDecisions } = req.body;
+      await assertSessionAccess(CustomAttendanceSession, sessionId, req.user);
       const session = await this.customService.finalizeSession(sessionId, reviewDecisions || []);
       return res.status(200).json({
         success: true,
@@ -111,6 +128,7 @@ export class CustomAttendanceController {
   getSessionDetails = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
+      await assertSessionAccess(CustomAttendanceSession, id, req.user);
       const session = await this.customService.getSessionDetails(id);
       if (!session) {
         const err: CustomError = new Error('Custom session not found.');
@@ -143,6 +161,7 @@ export class CustomAttendanceController {
       const { id, rollNumber } = req.params;
       const { newStatus, reason } = req.body;
       const editedBy = req.user?.userId || '';
+      await assertSessionAccess(CustomAttendanceSession, id, req.user);
       const session = await this.customService.updateStudentStatus(id, rollNumber, newStatus, reason, editedBy);
       return res.status(200).json({
         success: true,

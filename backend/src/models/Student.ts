@@ -12,6 +12,8 @@ export interface IStudent extends Document {
   regulation: string;
   admissionYear: number;
   isActive: boolean;
+  /** Academic year in which the student passed out, e.g. '2026-27' */
+  graduatedIn?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,7 +30,8 @@ const StudentSchema = new Schema<IStudent>(
     department: { type: String, required: true },
     regulation: { type: String, required: true },
     admissionYear: { type: Number, required: true },
-    isActive: { type: Boolean, default: true }
+    isActive: { type: Boolean, default: true },
+    graduatedIn: { type: String }
   },
   { timestamps: true }
 );

@@ -33,7 +33,7 @@ export const reportService = {
     axios.get('/api/reports/custom', { params: clean(p), signal }).then(r => unwrap<CustomReportData>(r)),
 
   defaulters: (
-    p: { year: number | ''; semester: number | ''; section: string; subjectId: string; threshold: string },
+    p: { academicYear: string; year: number | ''; semester: number | ''; section: string; subjectId: string; threshold: string },
     signal?: AbortSignal
   ) => axios.get('/api/reports/defaulters', { params: clean(p), signal }).then(r => unwrap<DefaultersReportData>(r)),
 

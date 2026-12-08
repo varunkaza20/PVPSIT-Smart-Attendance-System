@@ -31,6 +31,7 @@ const useDebounced = (value: string, ms: number) => {
 };
 
 export const DefaultersReport: React.FC = () => {
+  const [academicYear, setAcademicYear] = useState('');
   const [year, setYear] = useState('');
   const [semester, setSemester] = useState('');
   const [subjectId, setSubjectId] = useState('');
@@ -41,14 +42,24 @@ export const DefaultersReport: React.FC = () => {
 
   const threshold = useDebounced(thresholdInput, 400);
   const thresholdValid = threshold === '' || (Number(threshold) >= 0 && Number(threshold) <= 100);
-  const { subjects, sections } = useFilterOptions(year, semester, subjectId, setSubjectId, section, setSection);
+  const { subjects, sections, academicYears, currentTerm } =
+    useFilterOptions(year, semester, subjectId, setSubjectId, section, setSection);
+
+  // Attendance is judged per semester, so open on the current one
+  const termApplied = useRef(false);
+  useEffect(() => {
+    if (!currentTerm || termApplied.current) return;
+    termApplied.current = true;
+    setAcademicYear(currentTerm.academicYear);
+    setSemester(String(currentTerm.semester));
+  }, [currentTerm]);
 
   const { data, loading, error } = useReportData(
     signal => reportService.defaulters(
-      { year: year === '' ? '' : Number(year), semester: semester === '' ? '' : Number(semester), section, subjectId, threshold },
+      { academicYear, year: year === '' ? '' : Number(year), semester: semester === '' ? '' : Number(semester), section, subjectId, threshold },
       signal
     ),
-    [year, semester, subjectId, section, threshold],
+    [academicYear, year, semester, subjectId, section, threshold],
     thresholdValid
   );
 
@@ -62,6 +73,7 @@ export const DefaultersReport: React.FC = () => {
       reportType: 'defaulters',
       title: view === 'defaulters' ? 'Defaulters Report' : 'Attendance Report - All Students',
       filters: [
+        { label: 'Academic year', value: academicYear || 'All academic years' },
         { label: 'Year', value: yearLabel || 'All years' },
         { label: 'Semester', value: semLabel || 'All semesters' },
         { label: 'Subject', value: subjects.find(s => s.id === subjectId)?.name || 'All subjects' },
@@ -77,18 +89,24 @@ export const DefaultersReport: React.FC = () => {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <p className="text-xs text-slate-500">
-          Students whose attendance in regular classes is below the threshold, counted from all completed sessions so far.
+          Students whose attendance in regular classes is below the threshold, counted from the completed sessions of the selected semester.
         </p>
         <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
       </div>
 
       <FilterBar>
+        <FilterField label="Academic year">
+          <SelectInput ariaLabel="Academic year" value={academicYear} onChange={setAcademicYear}
+            allLabel={currentTerm ? undefined : 'All academic years'}
+            options={academicYears.map(a => ({ value: a, label: a }))} />
+        </FilterField>
         <FilterField label="Year">
           <SelectInput ariaLabel="Year" value={year} onChange={setYear} allLabel="All years"
             options={YEAR_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
         </FilterField>
         <FilterField label="Semester">
-          <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester} allLabel="All semesters"
+          <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester}
+            allLabel={currentTerm ? undefined : 'All semesters'}
             options={SEMESTER_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
         </FilterField>
         <FilterField label="Subject">

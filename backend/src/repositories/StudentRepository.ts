@@ -13,12 +13,9 @@ export class StudentRepository {
     return Student.findOne({ rollNumber, isActive: true });
   }
 
-  async findBySection(year: number, semester: number, section: string): Promise<IStudent[]> {
-    return Student.find({ year, section: section.toUpperCase(), isActive: true });
-  }
-
-  async countBySection(year: number, semester: number, section: string): Promise<number> {
-    return Student.countDocuments({ year, section: section.toUpperCase(), isActive: true });
+  /** `semester` is left out only until the admin has set the current term. */
+  async findBySection(year: number, section: string, semester?: number): Promise<IStudent[]> {
+    return Student.find({ year, section: section.toUpperCase(), isActive: true, ...(semester ? { semester } : {}) });
   }
 
   async findAll(query: any = {}): Promise<IStudent[]> {

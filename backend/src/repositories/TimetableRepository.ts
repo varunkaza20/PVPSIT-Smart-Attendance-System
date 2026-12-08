@@ -5,14 +5,12 @@ export class TimetableRepository {
     return Timetable.findById(id).populate('subjectId').populate('laboratoryId');
   }
 
-  async findByFacultyAndDay(facultyId: string, dayOfWeek: number): Promise<ITimetable[]> {
-    return Timetable.find({ facultyId, dayOfWeek, isActive: true })
-      .populate('subjectId')
-      .populate('laboratoryId');
-  }
-
-  async findByDay(dayOfWeek: number): Promise<ITimetable[]> {
-    return Timetable.find({ dayOfWeek, isActive: true })
+  async findByFacultyAndDay(
+    facultyId: string,
+    dayOfWeek: number,
+    term?: { academicYear: string; semester: number } | null
+  ): Promise<ITimetable[]> {
+    return Timetable.find({ facultyId, dayOfWeek, isActive: true, ...(term || {}) })
       .populate('facultyId', 'employeeId firstName lastName fullName department')
       .populate('subjectId')
       .populate('laboratoryId');

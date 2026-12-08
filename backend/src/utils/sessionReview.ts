@@ -1,4 +1,5 @@
 import { Model } from 'mongoose';
+import { CustomError } from '../middlewares/errorMiddleware';
 
 export type BlockedReason = 'DEFAULTER' | 'BLOCKLIST';
 export type ReviewReason = 'AWAY' | BlockedReason;
@@ -42,4 +43,14 @@ export const markBlockedAttempt = async (
     { _id: sessionId, sessionStatus: 'ACTIVE', 'attendance.rollNumber': roll },
     { $set: { 'attendance.$.blockedReason': reason } }
   );
+};
+
+/** Faculty cancelled the end-of-session review: put the session back into scanning. */
+export const reopenSession = async (model: Model<any>, sessionId: string): Promise<void> => {
+  await model.updateOne({ _id: sessionId, sessionStatus: 'ENDING' }, { $set: { sessionStatus: 'ACTIVE' } });
+  if (!(await model.exists({ _id: sessionId, sessionStatus: 'ACTIVE' }))) {
+    const err: CustomError = new Error('Session is already completed.');
+    err.statusCode = 400;
+    throw err;
+  }
 };

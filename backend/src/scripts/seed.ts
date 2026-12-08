@@ -13,6 +13,7 @@ import { Subject } from '../models/Subject';
 import { Laboratory } from '../models/Laboratory';
 import { Timetable } from '../models/Timetable';
 import { Settings } from '../models/Settings';
+import { TermTransition } from '../models/TermTransition';
 
 const excelFilePath = path.join(__dirname, '../../../IV_Year_Students_Data.xlsx');
 
@@ -31,6 +32,7 @@ async function seed() {
   await Laboratory.deleteMany({});
   await Timetable.deleteMany({});
   await Settings.deleteMany({});
+  await TermTransition.deleteMany({});
 
   // 2. Seed Global Settings
   console.log('Seeding global settings...');

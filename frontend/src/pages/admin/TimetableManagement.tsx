@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../../utils/academicYear';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { useCurrentTerm } from '../../hooks/useCurrentTerm';
 
 interface ITimetable {
   _id: string;
@@ -79,15 +80,19 @@ export const TimetableManagement: React.FC = () => {
 
   // Header Filter States
   const [filters, setFilters] = useState({
+    academicYear: getCurrentAcademicYear(),
     year: 4,
     semester: 1,
     section: 'S1'
   });
+  const { term } = useCurrentTerm();
+  useEffect(() => {
+    if (term) setFilters((prev) => ({ ...prev, academicYear: term.academicYear, semester: term.semester }));
+  }, [term]);
 
   // Modal form states
   const [targetCell, setTargetCell] = useState<{ dayId: number; slotId: number } | null>(null);
   const [formData, setFormData] = useState({
-    academicYear: getCurrentAcademicYear(),
     facultyId: '',
     subjectId: '',
     laboratoryId: '',
@@ -153,7 +158,6 @@ export const TimetableManagement: React.FC = () => {
   const handleOpenCell = (dayId: number, slotId: number) => {
     setTargetCell({ dayId, slotId });
     setFormData({
-      academicYear: getCurrentAcademicYear(),
       facultyId: faculties[0]?._id || '',
       subjectId: subjects[0]?._id || '',
       laboratoryId: '',
@@ -195,7 +199,7 @@ export const TimetableManagement: React.FC = () => {
     }
 
     const payload: any = {
-      academicYear: formData.academicYear,
+      academicYear: filters.academicYear,
       year: filters.year,
       semester: filters.semester,
       section: filters.section,
@@ -227,6 +231,7 @@ export const TimetableManagement: React.FC = () => {
   const getSlotAllocation = (dayId: number, slot: typeof TIME_SLOTS[0]) => {
     return timetable.find(entry => {
       if (
+        entry.academicYear === filters.academicYear &&
         entry.year === filters.year &&
         entry.semester === filters.semester &&
         entry.section === filters.section &&
@@ -257,9 +262,22 @@ export const TimetableManagement: React.FC = () => {
 
       {/* FILTER CONTROLS */}
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-5">
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-4 gap-6">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
+            <select
+              aria-label="Academic year"
+              className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+              value={filters.academicYear}
+              onChange={(e) => setFilters({ ...filters, academicYear: e.target.value })}
+            >
+              {getAcademicYearOptions().map((ay) => (
+                <option key={ay} value={ay}>{ay}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Class Year</label>
             <select
               className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
               value={filters.year}
@@ -296,6 +314,12 @@ export const TimetableManagement: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {term && (term.academicYear !== filters.academicYear || term.semester !== filters.semester) && (
+        <p className="text-xs font-semibold text-amber-700">
+          You are viewing a term other than the current one ({term.academicYear}, Semester {term.semester}). Faculty do not see these classes today.
+        </p>
+      )}
 
       {/* WEEKLY GRID LAYOUT */}
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden shadow-sm">
@@ -439,17 +463,13 @@ export const TimetableManagement: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Academic Year *</label>
-                  <select
-                    required
-                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                    value={formData.academicYear}
-                    onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
-                  >
-                    {getAcademicYearOptions().map((ay) => (
-                      <option key={ay} value={ay}>{ay}</option>
-                    ))}
-                  </select>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Academic Year</label>
+                  <input
+                    type="text"
+                    disabled
+                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-100 font-semibold"
+                    value={filters.academicYear}
+                  />
                 </div>
               </div>
 

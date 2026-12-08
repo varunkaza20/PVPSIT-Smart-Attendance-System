@@ -16,6 +16,7 @@ import {
   Clipboard
 } from 'lucide-react';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
+import { useCurrentTerm } from '../hooks/useCurrentTerm';
 
 interface IStudentRoster {
   rollNumber: string;
@@ -64,6 +65,10 @@ export const CustomAttendance: React.FC = () => {
   const [academicYear, setAcademicYear] = useState(getCurrentAcademicYear());
   const [year, setYear] = useState('');
   const [semester, setSemester] = useState('');
+  const { term } = useCurrentTerm();
+  useEffect(() => {
+    if (term) setAcademicYear(term.academicYear);
+  }, [term]);
   const [section, setSection] = useState('');
   const [rosterSource, setRosterSource] = useState<'excel' | 'manual'>('excel');
   const [studentRoster, setStudentRoster] = useState<IStudentRoster[]>([]);
@@ -108,6 +113,11 @@ export const CustomAttendance: React.FC = () => {
           else if (r.status === 'AWAY') away++;
         });
         setStats({ total: active.totalStudents, present, absent, away });
+        // Refreshed or reconnected mid-review: show the review again
+        if (active.sessionStatus === 'ENDING') requestEndSession(active._id);
+      } else {
+        setSession(null); // it may have ended while we were disconnected
+        setShowReviewModal(false);
       }
     } catch (err) {
       console.error('Failed to load active custom session.');
@@ -131,7 +141,13 @@ export const CustomAttendance: React.FC = () => {
     const socket = io();
     socketRef.current = socket;
 
-    socket.emit('joinSession', session._id);
+    // Rooms are lost when the connection drops, so join on every (re)connect
+    let hasConnected = false;
+    socket.on('connect', () => {
+      socket.emit('joinSession', session._id);
+      if (hasConnected) checkActiveSession(); // pick up anything missed while offline
+      hasConnected = true;
+    });
 
     socket.on('studentScanned', (data: any) => {
       setHighlightRoll(data.rollNumber);
@@ -167,13 +183,14 @@ export const CustomAttendance: React.FC = () => {
 
     socket.on('sessionCompleted', () => {
       toast.success('Custom session completed.');
+      setShowReviewModal(false);
       setSession(null);
     });
 
     return () => {
       socket.disconnect();
     };
-  }, [session]);
+  }, [session?._id]);
 
   // Session elapsed timer
   useEffect(() => {
@@ -296,10 +313,9 @@ export const CustomAttendance: React.FC = () => {
 
 
 
-  const handleEndSession = async () => {
-    if (!session) return;
+  const requestEndSession = async (sessionId: string) => {
     try {
-      const res = await axios.post('/api/custom-attendance/end', { sessionId: session._id });
+      const res = await axios.post('/api/custom-attendance/end', { sessionId });
       if (res.data.success) {
         if (res.data.needsReview) {
           setAwayStudents(res.data.awayStudents);
@@ -316,6 +332,21 @@ export const CustomAttendance: React.FC = () => {
       }
     } catch (err) {
       toast.error('Failed to end custom session.');
+    }
+  };
+
+  const handleEndSession = () => {
+    if (session) requestEndSession(session._id);
+  };
+
+  // Closing the review without submitting puts the session back into scanning
+  const handleCancelReview = async () => {
+    if (!session) return;
+    try {
+      await axios.post('/api/custom-attendance/reopen', { sessionId: session._id });
+      setShowReviewModal(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Could not resume scanning.');
     }
   };
 
@@ -779,7 +810,7 @@ export const CustomAttendance: React.FC = () => {
               <div className="px-6 py-4 border-t border-pvpsit-border flex items-center justify-end space-x-3 -mx-6 -mb-6 bg-slate-50 mt-6">
                 <button
                   type="button"
-                  onClick={() => setShowReviewModal(false)}
+                  onClick={handleCancelReview}
                   className="px-4 py-2 text-xs font-medium border border-slate-200 rounded-lg text-slate-700 bg-white hover:bg-slate-100"
                 >
                   Cancel

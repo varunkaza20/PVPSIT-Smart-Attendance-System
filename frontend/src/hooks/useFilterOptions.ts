@@ -27,5 +27,10 @@ export function useFilterOptions(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  return { subjects: data?.subjects ?? [], sections: data?.sections ?? [] };
+  return {
+    subjects: data?.subjects ?? [],
+    sections: data?.sections ?? [],
+    academicYears: data?.academicYears ?? [],
+    currentTerm: data?.currentTerm ?? null
+  };
 }

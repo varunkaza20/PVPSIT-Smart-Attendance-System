@@ -10,10 +10,12 @@ import { TimetableRepository } from '../repositories/TimetableRepository';
 import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { ioEmitter } from '../socket/socket';
+import { StudentImportService } from '../services/StudentImportService';
 
 export class AdminController {
   private userRepo = new UserRepository();
   private studentRepo = new StudentRepository();
+  private studentImport = new StudentImportService();
   private subjectRepo = new SubjectRepository();
   private labRepo = new LaboratoryRepository();
   private timetableRepo = new TimetableRepository();
@@ -141,7 +143,25 @@ export class AdminController {
   updateStudent = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const updated = await this.studentRepo.update(id, req.body);
+      const changes: any = {};
+      for (const key of ['firstName', 'lastName', 'section', 'department', 'regulation', 'year', 'semester']) {
+        if (req.body[key] !== undefined) changes[key] = req.body[key];
+      }
+      if (changes.year !== undefined && ![2, 3, 4].includes(Number(changes.year))) {
+        const err: CustomError = new Error('Year must be 2, 3 or 4.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (changes.semester !== undefined && ![1, 2].includes(Number(changes.semester))) {
+        const err: CustomError = new Error('Semester must be 1 or 2.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const existing = await this.studentRepo.findById(id);
+      if (existing && (changes.firstName !== undefined || changes.lastName !== undefined)) {
+        changes.fullName = `${changes.firstName ?? existing.firstName} ${changes.lastName ?? existing.lastName}`.trim();
+      }
+      const updated = await this.studentRepo.update(id, changes);
       if (!updated) {
         const err: CustomError = new Error('Student not found.');
         err.statusCode = 404;
@@ -196,7 +216,6 @@ export class AdminController {
       const sheet = workbook.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json<any>(sheet);
 
-      let imported = 0;
       let skipped = 0;
       const skipReasons: string[] = [];
       const studentRecords: any[] = [];
@@ -206,9 +225,9 @@ export class AdminController {
         const studentName = String(row['Name'] || row['Student Name'] || row['studentName'] || '').trim();
         const section = String(row['Section'] || row['section'] || 'A').trim().toUpperCase();
 
-        if (!rollNumber || !studentName) {
+        if (!rollNumber || !studentName || !section) {
           skipped++;
-          skipReasons.push(`Row missing roll number or name.`);
+          skipReasons.push(`Row missing roll number, name or section.`);
           continue;
         }
 
@@ -224,28 +243,22 @@ export class AdminController {
           fullName: studentName,
           section,
           year: Number(year),
-          semester: 1, // Default to 1 as semester is removed from students
           department,
           regulation,
-          admissionYear: Number(admissionYear),
-          isActive: true
+          admissionYear: Number(admissionYear)
         });
       }
 
-      if (studentRecords.length > 0) {
-        // Bulk upsert logic
-        await this.studentRepo.bulkUpsert(studentRecords);
-        imported = studentRecords.length;
-      }
+      const result = await this.studentImport.importStudents(studentRecords);
 
       return res.status(200).json({
         success: true,
         message: `Import process finished.`,
         data: {
           totalRecords: rows.length,
-          imported,
-          skipped,
-          reasons: skipReasons.slice(0, 5) // return first 5 skipped reasons
+          imported: result.imported,
+          skipped: skipped + result.skippedGraduated,
+          reasons: [...result.notes, ...skipReasons.slice(0, 5)]
         }
       });
     } catch (error) {
@@ -262,11 +275,12 @@ export class AdminController {
         throw err;
       }
 
-      await this.studentRepo.bulkUpsert(studentRecords);
+      const result = await this.studentImport.importStudents(studentRecords);
 
       return res.status(200).json({
         success: true,
-        message: `Custom list containing ${studentRecords.length} students processed successfully.`
+        message: `Custom list containing ${result.imported} students processed successfully.`,
+        data: result
       });
     } catch (error) {
       next(error);

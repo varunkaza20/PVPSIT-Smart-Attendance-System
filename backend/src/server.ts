@@ -27,6 +27,7 @@ import facultyRoutes from './routes/faculty';
 import { ReportController } from './controllers/ReportController';
 import { authenticateJWT } from './middlewares/authMiddleware';
 import { AttendanceService } from './services/AttendanceService';
+import { TermService } from './services/TermService';
 
 const app = express();
 const httpServer = createServer(app);
@@ -35,8 +36,10 @@ const PORT = process.env.PORT || 5000;
 // Fail fast on missing/weak secrets before anything starts
 assertSecurityConfig();
 
-// Connect to MongoDB
-connectDB();
+// Connect to MongoDB, then finish any term change that a restart interrupted
+connectDB()
+  .then(() => new TermService().recover())
+  .catch((err) => console.error('[term] Could not finish an interrupted term change:', err));
 
 // Middlewares
 app.use(helmet());
