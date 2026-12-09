@@ -369,7 +369,7 @@ export const StudentManagement: React.FC = () => {
     <div className="space-y-6">
       
       {/* Tab Navigation header */}
-      <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-hidden p-1.5 space-x-1">
+      <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1">
         <button
           onClick={() => setActiveTab('roster')}
           className={`flex items-center px-4 py-2.5 text-xs font-bold rounded-lg transition-colors ${
@@ -419,10 +419,10 @@ export const StudentManagement: React.FC = () => {
 
       {/* --- TAB 1: ROSTER VIEW --- */}
       {activeTab === 'roster' && (
-        <div className="grid grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           
           {/* Filters Sidebar */}
-          <div className="col-span-1 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 h-fit space-y-4">
+          <div className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 h-fit space-y-4">
             <h3 className="font-bold text-pvpsit-blue text-sm">Class Roster Filters</h3>
             <div className="space-y-3">
               <div>
@@ -458,7 +458,7 @@ export const StudentManagement: React.FC = () => {
           </div>
 
           {/* Student List Grid */}
-          <div className="col-span-2 space-y-4">
+          <div className="xl:col-span-2 min-w-0 space-y-4">
             {ticked.length > 0 && (
               <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
                 <span className="text-xs font-bold text-pvpsit-blue">{ticked.length} selected</span>
@@ -619,7 +619,7 @@ export const StudentManagement: React.FC = () => {
               <div className="font-bold text-pvpsit-blue flex items-center">
                 <Info className="w-4 h-4 mr-1.5" /> Import Process Results
               </div>
-              <div className="grid grid-cols-2 gap-2 text-slate-600 font-semibold pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 font-semibold pt-1">
                 <div>Total rows detected: {uploadResult.totalRecords}</div>
                 <div className="text-pvpsit-success">Success imports/upserts: {uploadResult.imported}</div>
                 <div className="text-pvpsit-danger">Skipped lines: {uploadResult.skipped}</div>
@@ -651,7 +651,7 @@ export const StudentManagement: React.FC = () => {
             Useful for one-off trainings, FDPs, seminars, workshops, or bootcamps. Assign a program section name (e.g. `FDP-ML-2026`) and paste the attendees.
           </p>
 
-          <div className="grid grid-cols-3 gap-4 border-b border-slate-100 pb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100 pb-6">
             <div>
               <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Course/Program Name *</label>
               <input
@@ -686,7 +686,7 @@ export const StudentManagement: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Target Year</label>
               <select
@@ -721,7 +721,7 @@ export const StudentManagement: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
             <div>
               <label className="block text-xs font-semibold text-pvpsit-dark mb-1">
                 Quick Excel Roster Upload (Optional)
@@ -767,7 +767,7 @@ export const StudentManagement: React.FC = () => {
 
       {/* MODAL PROMPT FOR EXCEL FILE METADATA */}
       {showUploadPromptModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue text-sm">Enter Roster Metadata</h3>
@@ -802,8 +802,8 @@ export const StudentManagement: React.FC = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Dept</label>
                   <input
                     type="text"
@@ -813,7 +813,7 @@ export const StudentManagement: React.FC = () => {
                     onChange={(e) => setImportConfig({ ...importConfig, department: e.target.value })}
                   />
                 </div>
-                <div className="col-span-1">
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Regulation</label>
                   <input
                     type="text"
@@ -823,7 +823,7 @@ export const StudentManagement: React.FC = () => {
                     onChange={(e) => setImportConfig({ ...importConfig, regulation: e.target.value })}
                   />
                 </div>
-                <div className="col-span-1">
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Adm Year</label>
                   <input
                     type="number"
@@ -857,14 +857,14 @@ export const StudentManagement: React.FC = () => {
 
       {/* EDIT REGULAR STUDENT INFO MODAL */}
       {showEditModal && editingStudent && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue">Edit Student Info ({editingStudent.rollNumber})</h3>
               <button onClick={() => setShowEditModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
             </div>
             <form onSubmit={handleUpdateStudent} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">First Name *</label>
                   <input
@@ -886,7 +886,7 @@ export const StudentManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Section *</label>
                   <input
@@ -909,7 +909,7 @@ export const StudentManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Class Year</label>
                   <select

@@ -39,16 +39,16 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-pvpsit-bg">
-      <div className="flex flex-1 items-center justify-center overflow-auto px-4 py-8">
-      <div className="w-full max-w-md bg-pvpsit-card rounded-xl border border-pvpsit-border shadow-sm p-8">
+    <div className="flex h-screen h-[100dvh] w-full flex-col overflow-y-auto bg-pvpsit-bg">
+      <div className="flex flex-1 shrink-0 items-center justify-center px-4 py-6 sm:py-8">
+      <div className="w-full max-w-md bg-pvpsit-card rounded-xl border border-pvpsit-border shadow-sm p-5 sm:p-8">
         
         {/* LOGO & TITLE */}
-        <div className="flex flex-col items-center mb-8">
+        <div className="flex flex-col items-center mb-6 sm:mb-8">
           <img 
             src="/pvpsit_logo.png" 
             alt="PVPSIT Logo" 
-            className="w-36 h-36 object-contain mb-3 drop-shadow-sm" 
+            className="w-24 h-24 sm:w-36 sm:h-36 object-contain mb-3 drop-shadow-sm" 
           />
           <h2 className="text-xl font-bold text-pvpsit-blue text-center">
             PVPSIT Smart Attendance

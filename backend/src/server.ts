@@ -44,7 +44,9 @@ connectDB()
   .catch((err) => console.error('[term] Could not finish an interrupted term change:', err));
 
 // Middlewares
-app.use(helmet());
+// The college network serves the app over plain http. Helmet's "upgrade-insecure-requests" would make
+// browsers on other computers ask for the scripts over https and show a blank page.
+app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
 app.use(cors({
   origin: corsOrigin(), // set CORS_ORIGINS in .env to restrict; open only in development
   credentials: true

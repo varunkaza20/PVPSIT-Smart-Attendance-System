@@ -23,7 +23,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+    <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
       <div className="w-full max-w-sm bg-white rounded-xl border border-pvpsit-border shadow-lg overflow-hidden">
         <div className="p-6 space-y-4">
           <div className="flex items-center space-x-3 text-pvpsit-danger">

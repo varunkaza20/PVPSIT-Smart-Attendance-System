@@ -5,13 +5,13 @@ import { CustomReport } from '../components/reports/CustomReport';
 import { DefaultersReport } from '../components/reports/DefaultersReport';
 
 const TABS: { id: ReportTab; label: string }[] = [
+  { id: 'defaulters', label: 'Defaulters' },
   { id: 'subjects', label: 'Subjects' },
-  { id: 'custom', label: 'Custom' },
-  { id: 'defaulters', label: 'Defaulters' }
+  { id: 'custom', label: 'Custom' }
 ];
 
 export const Reports: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ReportTab>('subjects');
+  const [activeTab, setActiveTab] = useState<ReportTab>('defaulters');
 
   return (
     <div className="space-y-6">
@@ -20,7 +20,7 @@ export const Reports: React.FC = () => {
         <p className="text-xs text-slate-500 mt-1">Attendance reports for regular classes and custom sessions.</p>
       </div>
 
-      <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-hidden p-1.5 space-x-1" role="tablist">
+      <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1" role="tablist">
         {TABS.map(tab => (
           <button
             key={tab.id}

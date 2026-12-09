@@ -24,7 +24,7 @@ export const ScanBlockedPopup: React.FC<{ info: BlockedScanInfo | null; onClose:
 
   if (!info) return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-live="assertive">
+    <div className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-live="assertive">
       <div className="w-full max-w-md rounded-2xl border-2 border-pvpsit-danger bg-white p-8 text-center shadow-2xl">
         <Ban className="mx-auto h-14 w-14 text-pvpsit-danger" />
         <h2 className="mt-4 text-xl font-extrabold text-pvpsit-danger">{info.message}</h2>

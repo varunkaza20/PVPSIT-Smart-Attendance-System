@@ -8,6 +8,19 @@
   }
 }
 
+/* Pop-ups taller than the screen can be scrolled, top included */
+.modal-overlay {
+  overflow-y: auto;
+  align-items: safe center;
+}
+
+/* iPhones zoom the page when a field with small text is tapped */
+@media (pointer: coarse) and (max-width: 1023px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Custom micro-animations / active blink highlighting */
 @keyframes pulseHighlight {
   0% {

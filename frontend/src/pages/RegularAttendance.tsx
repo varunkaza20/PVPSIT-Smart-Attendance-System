@@ -17,6 +17,7 @@ import {
   Clock,
   Search
 } from 'lucide-react';
+import { MovementLogPanel } from '../components/MovementLogPanel';
 
 interface ITimetable {
   _id: string;
@@ -467,7 +468,7 @@ export const RegularAttendance: React.FC = () => {
           <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-6">
             <h3 className="font-bold text-pvpsit-blue text-sm">Academic Details</h3>
             
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Year</label>
                 <select
@@ -532,7 +533,7 @@ export const RegularAttendance: React.FC = () => {
 
             {/* Preview Card */}
             {preview && (
-              <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg grid grid-cols-2 gap-4 text-xs">
+              <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
                   <span className="font-semibold text-slate-400 block uppercase mb-0.5">Subject</span>
                   <span className="font-bold text-pvpsit-dark text-sm">{preview.subjectId.subjectName}</span>
@@ -570,7 +571,7 @@ export const RegularAttendance: React.FC = () => {
         <div className="space-y-6 h-full flex flex-col">
           
           {/* Top Panel - Info Strip */}
-          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex items-center justify-between shadow-sm">
+          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div>
               <span className="text-[10px] font-bold text-pvpsit-blue uppercase tracking-wider">
                 Session Code: {session.sessionCode}
@@ -589,7 +590,7 @@ export const RegularAttendance: React.FC = () => {
               enabled={!!session && !showReviewModal}
             />
 
-            <div className="flex items-center space-x-6">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-6">
               {/* Elapsed Timer */}
               <div className="flex items-center space-x-3 bg-slate-50 px-4 py-2 border border-pvpsit-border rounded-lg">
                 <Clock className="w-5 h-5 text-pvpsit-blue" />
@@ -607,7 +608,7 @@ export const RegularAttendance: React.FC = () => {
           </div>
 
           {/* Stats Bar */}
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between">
               <span className="text-[10px] font-bold text-slate-400 uppercase">{labelFilter.active ? 'Filtered Count' : 'Roster Count'}</span>
               <span className="text-2xl font-bold text-pvpsit-dark mt-1">{shownStats.total}</span>
@@ -629,18 +630,18 @@ export const RegularAttendance: React.FC = () => {
 
 
           {/* Main workspace splits */}
-          <div className="grid grid-cols-3 gap-6 flex-1 overflow-hidden">
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 flex-1 overflow-hidden">
             
             {/* Left: Students Table (2 width) */}
-            <div className="col-span-2 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-pvpsit-border flex items-center justify-between">
+            <div className="flex-1 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
+              <div className="p-4 border-b border-pvpsit-border flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-pvpsit-blue text-sm">Class Attendance list</h3>
                 
                 {/* Local search bar */}
-                <div className="relative">
+                <div className="relative w-full sm:w-auto">
                   <input
                     type="text"
-                    className="pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                     placeholder="Search by Roll/Name..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -714,28 +715,7 @@ export const RegularAttendance: React.FC = () => {
               </div>
             </div>
 
-            {/* Right: Live Movements Logs (1 width) */}
-            <div className="col-span-1 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-pvpsit-border bg-slate-50">
-                <h3 className="font-bold text-pvpsit-blue text-sm">Real-time Movements Log</h3>
-              </div>
-              <div className="flex-1 overflow-auto p-4 space-y-3">
-                {movementLog.length === 0 ? (
-                  <div className="text-center text-xs text-slate-400 mt-12">No barcodes scanned yet.</div>
-                ) : (
-                  movementLog.map((log, idx) => (
-                    <div key={idx} className="text-[11px] border-b border-slate-100 pb-2.5 space-y-1">
-                      <div className="flex justify-between font-bold text-slate-400">
-                        <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                        <span className="text-pvpsit-blue">{log.rollNumber}</span>
-                      </div>
-                      <div className="font-medium text-pvpsit-dark truncate">{log.studentName}</div>
-                      <div className="font-semibold text-slate-600">{log.logMessage}</div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            <MovementLogPanel entries={movementLog} />
           </div>
 
           {/* End Session lives in the top bar, next to the clock */}
@@ -754,7 +734,7 @@ export const RegularAttendance: React.FC = () => {
 
       {/* AWAY REVIEW DIALOG MODAL */}
       {showReviewModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-2xl bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border bg-red-50 flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-danger text-sm flex items-center">

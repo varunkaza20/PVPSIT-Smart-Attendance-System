@@ -22,16 +22,46 @@ interface DashboardLayoutProps {
   children: React.ReactNode;
 }
 
+const WIDE = '(min-width: 1024px)';
+
+/** True on laptop and desktop widths, where the menu stays on screen. */
+const useWideScreen = () => {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? true);
+  useEffect(() => {
+    const query = window.matchMedia?.(WIDE);
+    if (!query) return;
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+};
+
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   
   // Collapse state for sidebar
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+  const [collapsedPreference, setCollapsedPreference] = useState<boolean>(() => {
     const saved = localStorage.getItem('sidebar_collapsed');
     return saved === 'true';
   });
+
+  const isWide = useWideScreen();
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The slide-out menu is always shown in full
+  const isCollapsed = isWide && collapsedPreference;
+
+  useEffect(() => setMenuOpen(false), [location.pathname, isWide]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   // State for live clock
   const [time, setTime] = useState<Date>(new Date());
@@ -42,7 +72,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   }, []);
 
   const toggleSidebar = () => {
-    setIsCollapsed(prev => {
+    setCollapsedPreference(prev => {
       const next = !prev;
       localStorage.setItem('sidebar_collapsed', String(next));
       return next;
@@ -85,17 +115,26 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   });
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-pvpsit-bg">
+    <div className="flex h-screen h-[100dvh] w-full overflow-hidden bg-pvpsit-bg">
+
+      {!isWide && menuOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40" data-testid="menu-backdrop" onClick={() => setMenuOpen(false)} />
+      )}
       
       {/* SIDEBAR */}
       <aside 
-        className={`h-full bg-pvpsit-card flex flex-col border-r border-pvpsit-border transition-all duration-300 ${
+        id="main-menu"
+        // Choosing the page you are already on also closes the menu
+        onClick={e => { if ((e.target as HTMLElement).closest('a')) setMenuOpen(false); }}
+        className={`h-full shrink-0 bg-pvpsit-card flex flex-col overflow-y-auto border-r border-pvpsit-border transition-all duration-300 ${
           isCollapsed ? 'w-[72px]' : 'w-[280px]'
+        } ${
+          isWide ? '' : `fixed inset-y-0 left-0 z-50 max-w-[85vw] shadow-xl ${menuOpen ? 'translate-x-0 visible' : '-translate-x-full invisible'}`
         }`}
       >
         {/* LOGO AREA */}
-        <div className={`border-b border-pvpsit-border flex flex-col items-center justify-center transition-all ${
-          isCollapsed ? 'p-4 h-[120px]' : 'p-6 h-[150px]'
+        <div className={`shrink-0 border-b border-pvpsit-border flex flex-col items-center justify-center transition-all ${
+          isCollapsed ? 'p-4 h-[120px]' : 'p-4 lg:p-6 h-[130px] lg:h-[150px]'
         }`}>
           <img 
             src="/pvpsit_logo.png" 
@@ -115,7 +154,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </div>
 
         {/* NAVIGATION LINKS */}
-        <nav className="flex-1 px-3 py-6 space-y-1 overflow-y-auto">
+        <nav className="flex-1 shrink-0 lg:shrink lg:min-h-0 px-3 py-6 space-y-1 lg:overflow-y-auto">
           
           {/* Main Navigation Group */}
           {!isCollapsed && (
@@ -288,7 +327,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </nav>
 
         {/* BOTTOM USER LOGOUT AREA */}
-        <div className={`border-t border-pvpsit-border bg-slate-50 transition-all ${
+        <div className={`shrink-0 border-t border-pvpsit-border bg-slate-50 transition-all ${
           isCollapsed ? 'p-2 flex flex-col items-center space-y-4 py-4' : 'p-4'
         }`}>
           <div className="flex items-center w-full">
@@ -327,41 +366,47 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       </aside>
 
       {/* HEADER & MAIN VIEWPORT */}
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {/* HEADER */}
-        <header className="h-[72px] bg-pvpsit-card border-b border-pvpsit-border flex items-center justify-between px-6 shrink-0">
-          
-          {/* Left: Collapsed toggle + Breadcrumb */}
-          <div className="flex items-center space-x-4">
+        <header className="min-h-[60px] lg:min-h-[72px] bg-pvpsit-card border-b border-pvpsit-border flex items-center justify-between gap-2 px-3 sm:px-6 py-2 shrink-0">
+
+          {/* Left: menu button + page name */}
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <button
-              onClick={toggleSidebar}
-              className="p-2 hover:bg-slate-100 rounded-lg border border-slate-200/60 transition-colors text-slate-600 flex items-center justify-center"
-              title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+              onClick={isWide ? toggleSidebar : () => setMenuOpen(true)}
+              className="p-2.5 lg:p-2 shrink-0 hover:bg-slate-100 rounded-lg border border-slate-200/60 transition-colors text-slate-600 flex items-center justify-center"
+              title={!isWide ? "Open menu" : isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+              aria-controls="main-menu"
+              aria-expanded={isWide ? !isCollapsed : menuOpen}
             >
-              {isCollapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+              {!isWide || isCollapsed ? <Menu className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </button>
-            <div className="flex items-center space-x-2 text-sm text-slate-500">
-              <span className="font-semibold text-pvpsit-blue">{getBreadcrumb()}</span>
-            </div>
+            <span className="text-sm font-semibold text-pvpsit-blue truncate">{getBreadcrumb()}</span>
           </div>
 
           {/* Right: page actions (e.g. End Session) + Clock Widget */}
-          <div className="flex items-center space-x-3">
-          <div id="header-actions" className="flex items-center" />
-          <div className="flex items-center space-x-4 bg-slate-50 px-4 py-2 rounded-lg border border-pvpsit-border">
-            <Clock className="w-4 h-4 text-pvpsit-blue" />
-            <span className="text-xs text-slate-600 font-medium">
-              {formattedDate} | {formattedTime}
-            </span>
-          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <div id="header-actions" className="flex items-center" />
+            <div className="hidden md:flex items-center space-x-4 bg-slate-50 px-4 py-2 rounded-lg border border-pvpsit-border">
+              <Clock className="w-4 h-4 text-pvpsit-blue" />
+              <span className="text-xs text-slate-600 font-medium">
+                {formattedDate} | {formattedTime}
+              </span>
+            </div>
           </div>
         </header>
 
         {/* MAIN VIEWPORT BODY */}
-        <main className="flex-1 overflow-auto p-8" style={{ scrollbarGutter: 'stable' }}>
-          {children}
+        <main className="flex-1 overflow-auto p-3 sm:p-5 lg:p-8" style={{ scrollbarGutter: 'stable' }}>
+          {/* Pages that fill the screen on a laptop grow with their content on small screens, so the footer follows them */}
+          <div className={isWide ? 'h-full' : '[&>*]:!h-auto'}>{children}</div>
+          {!isWide && (
+            <div className="mt-6 -mx-3 -mb-3 sm:-mx-5 sm:-mb-5">
+              <Footer />
+            </div>
+          )}
         </main>
-        <Footer />
+        {isWide && <Footer />}
       </div>
     </div>
   );

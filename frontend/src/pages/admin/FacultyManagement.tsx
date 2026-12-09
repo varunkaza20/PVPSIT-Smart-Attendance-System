@@ -231,7 +231,7 @@ export const FacultyManagement: React.FC = () => {
 
       {/* CREATE / EDIT MODAL */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-lg bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue">
@@ -241,7 +241,7 @@ export const FacultyManagement: React.FC = () => {
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Employee ID *</label>
                   <input
@@ -269,7 +269,7 @@ export const FacultyManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">First Name *</label>
                   <input
@@ -292,7 +292,7 @@ export const FacultyManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Department *</label>
                   <select

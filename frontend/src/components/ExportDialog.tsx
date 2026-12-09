@@ -17,7 +17,7 @@ export const ExportDialog: React.FC<{
   const blocked = onlyLabelled && labels.length === 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
       <div role="dialog" aria-label="Export report" className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
         <div className="px-6 py-4 border-b border-pvpsit-border">
           <h3 className="font-bold text-pvpsit-blue text-sm">Export {kind === 'excel' ? 'Excel spreadsheet' : 'PDF document'}</h3>

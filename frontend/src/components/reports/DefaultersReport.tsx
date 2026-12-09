@@ -5,10 +5,12 @@ import { useReportData } from '../../hooks/useReportData';
 import { useFilterOptions } from '../../hooks/useFilterOptions';
 import { SEMESTER_OPTIONS, YEAR_OPTIONS } from '../../utils/reportDates';
 import { FilterField, SelectInput, TextInput } from './ReportControls';
+import { MoreFiltersButton } from '../MoreFiltersButton';
 import { EmptyBlock, ErrorBlock, FilterBar, LoadingBlock, PercentBadge, StatusBadge, SummaryCards, TableToggle } from './ReportParts';
 import { ChartCard, DistributionChart, PercentBarsChart } from './ReportCharts';
 import { Column, DataTable, toExportTable } from './DataTable';
 import { ExportButtons } from './ExportButtons';
+import { ChartsSection } from './ChartsSection';
 
 const COLUMNS: Column<DefaulterRow>[] = [
   { header: 'Roll Number', value: r => r.rollNumber },
@@ -37,6 +39,7 @@ export const DefaultersReport: React.FC = () => {
   const [subjectId, setSubjectId] = useState('');
   const [section, setSection] = useState('');
   const [thresholdInput, setThresholdInput] = useState('');
+  const [moreFilters, setMoreFilters] = useState(false);
   const [view, setView] = useState<'defaulters' | 'all'>('defaulters');
   const chartsRef = useRef<HTMLDivElement>(null);
 
@@ -67,6 +70,18 @@ export const DefaultersReport: React.FC = () => {
   const yearLabel = YEAR_OPTIONS.find(o => String(o.value) === year)?.label;
   const semLabel = SEMESTER_OPTIONS.find(o => String(o.value) === semester)?.label;
 
+  // The term and threshold sit under "More filters", so always say which ones are in use
+  const hiddenChanges = [
+    !!currentTerm && !!academicYear && academicYear !== currentTerm.academicYear,
+    !!currentTerm && !!semester && semester !== String(currentTerm.semester),
+    thresholdInput !== ''
+  ].filter(Boolean).length;
+  const termText = [
+    academicYear || 'All academic years',
+    semLabel || 'All semesters',
+    data ? `below ${data.summary.threshold}%` : ''
+  ].filter(Boolean).join(' · ');
+
   const buildExport = () => {
     if (!data) return null;
     return {
@@ -95,33 +110,39 @@ export const DefaultersReport: React.FC = () => {
       </div>
 
       <FilterBar>
-        <FilterField label="Academic year">
-          <SelectInput ariaLabel="Academic year" value={academicYear} onChange={setAcademicYear}
-            allLabel={currentTerm ? undefined : 'All academic years'}
-            options={academicYears.map(a => ({ value: a, label: a }))} />
-        </FilterField>
         <FilterField label="Year">
           <SelectInput ariaLabel="Year" value={year} onChange={setYear} allLabel="All years"
             options={YEAR_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
-        </FilterField>
-        <FilterField label="Semester">
-          <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester}
-            allLabel={currentTerm ? undefined : 'All semesters'}
-            options={SEMESTER_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
-        </FilterField>
-        <FilterField label="Subject">
-          <SelectInput ariaLabel="Subject" value={subjectId} onChange={setSubjectId} allLabel="All subjects"
-            options={subjects.map(s => ({ value: s.id, label: s.name }))} />
         </FilterField>
         <FilterField label="Section">
           <SelectInput ariaLabel="Section" value={section} onChange={setSection} allLabel="All sections"
             options={sections.map(s => ({ value: s, label: s }))} />
         </FilterField>
-        <FilterField label="Threshold %" hint={thresholdValid ? undefined : 'Enter a number from 0 to 100'}>
-          <TextInput ariaLabel="Attendance threshold percent" type="number" min={0} max={100}
-            placeholder={data ? `Default ${data.summary.threshold}` : 'Default'}
-            value={thresholdInput} onChange={e => setThresholdInput(e.target.value)} />
+        <FilterField label="Subject">
+          <SelectInput ariaLabel="Subject" value={subjectId} onChange={setSubjectId} allLabel="All subjects"
+            options={subjects.map(s => ({ value: s.id, label: s.name }))} />
         </FilterField>
+        <MoreFiltersButton open={moreFilters} active={hiddenChanges} onClick={() => setMoreFilters(v => !v)} />
+        <p className="text-[11px] text-slate-500 font-semibold md:col-span-2 pb-2" data-testid="term-in-use">{termText}</p>
+        {moreFilters && (
+          <>
+            <FilterField label="Academic year">
+              <SelectInput ariaLabel="Academic year" value={academicYear} onChange={setAcademicYear}
+                allLabel={currentTerm ? undefined : 'All academic years'}
+                options={academicYears.map(a => ({ value: a, label: a }))} />
+            </FilterField>
+            <FilterField label="Semester">
+              <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester}
+                allLabel={currentTerm ? undefined : 'All semesters'}
+                options={SEMESTER_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
+            </FilterField>
+            <FilterField label="Threshold %" hint={thresholdValid ? undefined : 'Enter a number from 0 to 100'}>
+              <TextInput ariaLabel="Attendance threshold percent" type="number" min={0} max={100}
+                placeholder={data ? `Default ${data.summary.threshold}` : 'Default'}
+                value={thresholdInput} onChange={e => setThresholdInput(e.target.value)} />
+            </FilterField>
+          </>
+        )}
       </FilterBar>
 
       {loading && !data ? (
@@ -139,7 +160,7 @@ export const DefaultersReport: React.FC = () => {
             { label: 'Lowest attendance', value: `${data.summary.lowestPercentage}%`, tone: 'warning' }
           ]} />
 
-          <div ref={chartsRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ChartsSection chartsRef={chartsRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <ChartCard title="Students by attendance band" hasData={data.distribution.some(b => b.count > 0)}>
               <DistributionChart data={data.distribution} />
             </ChartCard>
@@ -147,7 +168,7 @@ export const DefaultersReport: React.FC = () => {
               hasData={data.lowest.length > 0}>
               <PercentBarsChart data={data.lowest} />
             </ChartCard>
-          </div>
+          </ChartsSection>
 
           <div className="space-y-3">
             <TableToggle value={view} onChange={v => setView(v as 'defaulters' | 'all')} options={[

@@ -171,9 +171,10 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
       clearTimeout(timerRef.current);
     }
 
-    // PVPSIT roll number format is 10 characters (e.g. 23501A0501)
+    // PVPSIT roll number format is 10 characters (e.g. 23501A0501), so a person typing one need not press Enter.
+    // A scanner is left to finish: cutting a longer barcode at 10 would leave its tail to spoil the next card.
     const cleanValue = newValue.trim();
-    if (cleanValue.length === 10) {
+    if (cleanValue.length === 10 && typedByHandRef.current) {
       processBarcode(cleanValue);
       return;
     }
@@ -197,7 +198,7 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
   if (!enabled) return null;
 
   return (
-    <div className="flex flex-col items-end space-y-1 w-72 shrink-0">
+    <div className="flex flex-col items-end space-y-1 w-full sm:w-72 shrink-0">
       <div className="relative w-full">
         <ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pvpsit-blue" />
         <input

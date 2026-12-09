@@ -234,24 +234,26 @@ export const TermPanel: React.FC = () => {
               <div className="border border-pvpsit-border rounded-lg p-4 space-y-4">
                 <p className="font-semibold text-pvpsit-dark">{label(preview.current)} → {label(preview.next)}</p>
 
-                <table className="w-full text-xs">
-                  <thead className="text-slate-500 text-left">
-                    <tr><th className="py-1">Class</th><th>Students</th><th>Detained</th><th>Moving to</th></tr>
-                  </thead>
-                  <tbody>
-                    {summary.map((r) => (
-                      <tr key={r.year} className="border-t border-slate-100">
-                        <td className="py-1.5">{ROMAN[r.year]} Year Sem {preview.current.semester}</td>
-                        <td>{r.total}</td>
-                        <td>{r.held}</td>
-                        <td>{r.moving} → {r.to}</td>
-                      </tr>
-                    ))}
-                    {summary.length === 0 && (
-                      <tr><td colSpan={4} className="py-1.5 text-slate-400">No students are studying in this semester.</td></tr>
-                    )}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="text-slate-500 text-left">
+                      <tr><th className="py-1">Class</th><th>Students</th><th>Detained</th><th>Moving to</th></tr>
+                    </thead>
+                    <tbody>
+                      {summary.map((r) => (
+                        <tr key={r.year} className="border-t border-slate-100">
+                          <td className="py-1.5">{ROMAN[r.year]} Year Sem {preview.current.semester}</td>
+                          <td>{r.total}</td>
+                          <td>{r.held}</td>
+                          <td>{r.moving} → {r.to}</td>
+                        </tr>
+                      ))}
+                      {summary.length === 0 && (
+                        <tr><td colSpan={4} className="py-1.5 text-slate-400">No students are studying in this semester.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
 
                 {waiting.length > 0 && (
                   <p className="text-xs text-slate-500">

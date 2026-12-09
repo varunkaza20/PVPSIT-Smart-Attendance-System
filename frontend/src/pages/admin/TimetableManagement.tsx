@@ -275,7 +275,7 @@ export const TimetableManagement: React.FC = () => {
 
       {/* FILTER CONTROLS */}
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-5">
-        <div className="grid grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
             <select
@@ -405,7 +405,7 @@ export const TimetableManagement: React.FC = () => {
                                     </span>
                                     <button
                                       onClick={(e) => handleDeleteClick(entry._id, e)}
-                                      className="p-1 text-slate-400 hover:text-pvpsit-danger rounded hover:bg-white/70 opacity-0 group-hover:opacity-100 transition-opacity"
+                                      className="p-1 text-slate-400 hover:text-pvpsit-danger rounded hover:bg-white/70 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
                                       title="Remove allocation"
                                     >
                                       <Trash className="w-3 h-3" />
@@ -435,7 +435,7 @@ export const TimetableManagement: React.FC = () => {
                             onClick={() => handleOpenCell(day.id, ts.id)}
                             className="p-2 cursor-pointer hover:bg-blue-50/40 group transition-all"
                           >
-                            <div className="h-16 border border-dashed border-slate-200 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 text-slate-400 font-bold hover:border-pvpsit-blue/50 hover:text-pvpsit-blue">
+                            <div className="h-16 border border-dashed border-slate-200 rounded-lg flex items-center justify-center opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-slate-400 font-bold hover:border-pvpsit-blue/50 hover:text-pvpsit-blue">
                               <Plus className="w-4 h-4" />
                             </div>
                           </td>
@@ -454,7 +454,7 @@ export const TimetableManagement: React.FC = () => {
 
       {/* CREATE SLOT ALLOCATION MODAL */}
       {showModal && targetCell && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-lg bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue flex items-center text-sm">
@@ -465,7 +465,7 @@ export const TimetableManagement: React.FC = () => {
             </div>
             
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Target Section Group</label>
                   <input
@@ -504,7 +504,7 @@ export const TimetableManagement: React.FC = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Assigned Faculty Member *</label>
                   <select
@@ -542,7 +542,7 @@ export const TimetableManagement: React.FC = () => {
                 <div className="font-semibold text-slate-500 text-xs flex items-center">
                   <Clock className="w-4 h-4 mr-1 text-pvpsit-blue" /> Choose Allocation Slot Range
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Time Slot</label>
                     <select

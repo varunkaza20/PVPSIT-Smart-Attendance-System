@@ -8,6 +8,7 @@ import { EmptyBlock, ErrorBlock, FilterBar, LoadingBlock, PercentBadge, SectionT
 import { ChartCard, PercentTrendChart, PresentAbsentDonut } from './ReportCharts';
 import { Column, DataTable, toExportTable } from './DataTable';
 import { ExportButtons } from './ExportButtons';
+import { ChartsSection } from './ChartsSection';
 import { STUDENT_TOTAL_COLUMNS } from './SubjectsReport';
 
 const SESSION_COLUMNS: Column<CustomSessionRow>[] = [
@@ -29,7 +30,7 @@ const STUDENT_COLUMNS: Column<CustomStudentRow>[] = [
 ];
 
 export const CustomReport: React.FC = () => {
-  const [period, setPeriod] = useState<Period>('day');
+  const [period, setPeriod] = useState<Period>('month');
   const [date, setDate] = useState(todayISO());
   const [month, setMonth] = useState(currentMonth());
   const [sessionId, setSessionId] = useState('');
@@ -105,7 +106,7 @@ export const CustomReport: React.FC = () => {
             { label: 'Average attendance', value: `${data.summary.averagePercentage}%`, tone: 'blue' }
           ]} />
 
-          <div ref={chartsRef} className="grid grid-cols-1 gap-4">
+          <ChartsSection chartsRef={chartsRef} className="grid grid-cols-1 gap-4">
             {single ? (
               <ChartCard title="Present vs absent" hasData={data.summary.totalStudents > 0}>
                 <PresentAbsentDonut present={data.summary.present} absent={data.summary.absent} />
@@ -121,7 +122,7 @@ export const CustomReport: React.FC = () => {
                 />
               </ChartCard>
             )}
-          </div>
+          </ChartsSection>
 
           <div className="space-y-3">
             {single ? (

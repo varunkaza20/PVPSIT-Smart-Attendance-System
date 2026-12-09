@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Clipboard
 } from 'lucide-react';
+import { MovementLogPanel } from '../components/MovementLogPanel';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
 import { useCurrentTerm } from '../hooks/useCurrentTerm';
 
@@ -417,8 +418,8 @@ export const CustomAttendance: React.FC = () => {
       {!session ? (
         
         // --- STAGE 1: SETUP PANEL ---
-        <div className="grid grid-cols-3 gap-6">
-          <div className="col-span-2 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+          <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4">
             <h3 className="font-bold text-pvpsit-blue text-sm">Custom Attendance Details</h3>
             <div className="space-y-4">
               <div>
@@ -433,7 +434,7 @@ export const CustomAttendance: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Venue Location *</label>
                   <input
@@ -455,7 +456,7 @@ export const CustomAttendance: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
                   <select
@@ -549,12 +550,12 @@ export const CustomAttendance: React.FC = () => {
                       type="file"
                       accept=".xlsx, .xls"
                       onChange={handleExcelImport}
-                      className="text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-slate-200 file:text-slate-700 cursor-pointer"
+                      className="w-full min-w-0 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-slate-200 file:text-slate-700 cursor-pointer"
                     />
                   </div>
                 ) : (
                   <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
                         type="text"
                         placeholder="Roll Number (e.g. 23501A0501)"
@@ -584,7 +585,7 @@ export const CustomAttendance: React.FC = () => {
           </div>
 
           {/* Setup right side (roster preview) */}
-          <div className="col-span-1 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 flex flex-col justify-between overflow-hidden max-h-[400px]">
+          <div className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 flex flex-col justify-between overflow-hidden max-h-[400px]">
             <h3 className="font-bold text-pvpsit-blue text-sm mb-2 flex items-center">
               <Clipboard className="w-4 h-4 mr-1.5" />
               Roster Preview ({studentRoster.length})
@@ -626,7 +627,7 @@ export const CustomAttendance: React.FC = () => {
         // --- STAGE 2: LIVE ATTENDANCE DASHBOARD ---
         <div className="space-y-6 h-full flex flex-col animate-fade-in">
           
-          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex items-center justify-between shadow-sm">
+          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div>
               <span className="text-[10px] font-bold text-pvpsit-blue uppercase tracking-wider">
                 Custom Session Code: {session.sessionCode}
@@ -641,7 +642,7 @@ export const CustomAttendance: React.FC = () => {
               enabled={!!session && !showReviewModal}
             />
 
-            <div className="flex items-center space-x-6">
+            <div className="flex flex-wrap items-center gap-3 sm:gap-6">
               <div className="flex items-center space-x-3 bg-slate-50 px-4 py-2 border border-pvpsit-border rounded-lg">
                 <Clock className="w-5 h-5 text-pvpsit-blue" />
                 <div className="text-center">
@@ -655,7 +656,7 @@ export const CustomAttendance: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between">
               <span className="text-[10px] font-bold text-slate-400 uppercase">{labelFilter.active ? 'Filtered Count' : 'Roster Count'}</span>
               <span className="text-2xl font-bold text-pvpsit-dark mt-1">{shownStats.total}</span>
@@ -677,14 +678,14 @@ export const CustomAttendance: React.FC = () => {
 
 
           {/* Live Scanner workspace splits */}
-          <div className="grid grid-cols-3 gap-6 flex-1 overflow-hidden">
-            <div className="col-span-2 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-pvpsit-border flex items-center justify-between">
+          <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 flex-1 overflow-hidden">
+            <div className="flex-1 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
+              <div className="p-4 border-b border-pvpsit-border flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-pvpsit-blue text-sm"> Roster list</h3>
-                <div className="relative">
+                <div className="relative w-full sm:w-auto">
                   <input
                     type="text"
-                    className="pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                     placeholder="Search by Roll/Name..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -756,27 +757,7 @@ export const CustomAttendance: React.FC = () => {
               </div>
             </div>
 
-            <div className="col-span-1 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
-              <div className="p-4 border-b border-pvpsit-border bg-slate-50">
-                <h3 className="font-bold text-pvpsit-blue text-sm">Real-time Movements Log</h3>
-              </div>
-              <div className="flex-1 overflow-auto p-4 space-y-3">
-                {movementLog.length === 0 ? (
-                  <div className="text-center text-xs text-slate-400 mt-12">No barcodes scanned yet.</div>
-                ) : (
-                  movementLog.map((log, idx) => (
-                    <div key={idx} className="text-[11px] border-b border-slate-100 pb-2.5 space-y-1">
-                      <div className="flex justify-between font-bold text-slate-400">
-                        <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
-                        <span className="text-pvpsit-blue">{log.rollNumber}</span>
-                      </div>
-                      <div className="font-medium text-pvpsit-dark truncate">{log.studentName}</div>
-                      <div className="font-semibold text-slate-600">{log.logMessage}</div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            <MovementLogPanel entries={movementLog} />
           </div>
 
           {/* End Session lives in the top bar, next to the clock */}
@@ -795,7 +776,7 @@ export const CustomAttendance: React.FC = () => {
 
       {/* AWAY REVIEW DIALOG MODAL */}
       {showReviewModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-2xl bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border bg-red-50 flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-danger text-sm flex items-center">

@@ -217,7 +217,7 @@ export const Dashboard: React.FC = () => {
       {/* 2. QUICK ACTIONS */}
       <div>
         <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Quick Actions</h3>
-        <div className="grid grid-cols-4 gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
           
           <button
             onClick={() => navigate('/regular-attendance')}
@@ -267,10 +267,10 @@ export const Dashboard: React.FC = () => {
       </div>
 
       {/* Grid container for schedule & stats */}
-      <div className="grid grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* 3. TODAY'S SCHEDULE (2 Cols) */}
-        <div className="col-span-2 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col">
+        <div className="lg:col-span-2 min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-bold text-pvpsit-blue text-sm flex items-center">
               <Calendar className="w-4 h-4 mr-2" />
@@ -316,7 +316,7 @@ export const Dashboard: React.FC = () => {
                         <td className="py-3 px-4 font-semibold text-pvpsit-dark">
                           {item.subjectId?.shortName || 'N/A'} <span className="text-slate-400 font-medium">({item.subjectId?.subjectName || 'No Subject'})</span>
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-600">S{item.section}</td>
+                        <td className="py-3 px-4 font-bold text-slate-600">{item.section}</td>
                         <td className="py-3 px-4 text-slate-500">
                           {item.laboratoryId ? item.laboratoryId.laboratoryName : 'Theory'}
                         </td>
@@ -394,10 +394,10 @@ export const Dashboard: React.FC = () => {
       </div>
 
       {/* Grid container for recent sessions & activities */}
-      <div className="grid grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         
         {/* 5. RECENT SESSIONS (2 Cols) */}
-        <div className="col-span-2 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm">
+        <div className="lg:col-span-2 min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-bold text-pvpsit-blue text-sm">Recent Attendance Sessions</h3>
             <button 

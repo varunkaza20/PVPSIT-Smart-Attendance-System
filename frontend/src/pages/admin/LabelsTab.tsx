@@ -55,7 +55,7 @@ export const LabelsTab: React.FC<{ labels: ILabel[]; reload: () => void }> = ({ 
   };
 
   return (
-    <div className="grid grid-cols-2 gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4 h-fit">
         <h3 className="font-bold text-pvpsit-blue text-sm">Add or remove a label for many students</h3>
         <div>

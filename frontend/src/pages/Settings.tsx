@@ -110,7 +110,7 @@ export const Settings: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Short Acronym</label>
               <input
@@ -133,7 +133,7 @@ export const Settings: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-100 pt-6">
             <div>
               <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Defaulters Threshold (%)</label>
               <input

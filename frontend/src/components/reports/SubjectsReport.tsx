@@ -5,10 +5,12 @@ import { useReportData } from '../../hooks/useReportData';
 import { useFilterOptions } from '../../hooks/useFilterOptions';
 import { PERIOD_LABEL, SEMESTER_OPTIONS, YEAR_OPTIONS, currentMonth, displayDate, todayISO } from '../../utils/reportDates';
 import { FilterField, PeriodControls, SelectInput } from './ReportControls';
+import { MoreFiltersButton } from '../MoreFiltersButton';
 import { EmptyBlock, ErrorBlock, FilterBar, LoadingBlock, PercentBadge, SectionTitle, SummaryCards, TableToggle } from './ReportParts';
 import { ChartCard, PercentBarsChart, PercentTrendChart } from './ReportCharts';
 import { Column, DataTable, toExportTable } from './DataTable';
 import { ExportButtons } from './ExportButtons';
+import { ChartsSection } from './ChartsSection';
 
 const SESSION_COLUMNS: Column<SessionRow>[] = [
   { header: 'Date', value: r => displayDate(r.date) },
@@ -47,13 +49,14 @@ export const STUDENT_TOTAL_COLUMNS: Column<StudentTotals>[] = [
 type View = 'summary' | 'sessions';
 
 export const SubjectsReport: React.FC = () => {
-  const [period, setPeriod] = useState<Period>('day');
+  const [period, setPeriod] = useState<Period>('month');
   const [date, setDate] = useState(todayISO());
   const [month, setMonth] = useState(currentMonth());
   const [year, setYear] = useState('');
   const [semester, setSemester] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [section, setSection] = useState('');
+  const [moreFilters, setMoreFilters] = useState(false);
   const [view, setView] = useState<View>('sessions');
   const chartsRef = useRef<HTMLDivElement>(null);
 
@@ -120,10 +123,6 @@ export const SubjectsReport: React.FC = () => {
           <SelectInput ariaLabel="Year" value={year} onChange={setYear} allLabel="All years"
             options={YEAR_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
         </FilterField>
-        <FilterField label="Semester">
-          <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester} allLabel="All semesters"
-            options={SEMESTER_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
-        </FilterField>
         <FilterField label="Subject">
           <SelectInput ariaLabel="Subject" value={subjectId} onChange={setSubjectId} allLabel="All subjects"
             options={subjects.map(s => ({ value: s.id, label: s.name }))} />
@@ -132,6 +131,13 @@ export const SubjectsReport: React.FC = () => {
           <SelectInput ariaLabel="Section" value={section} onChange={setSection} allLabel="All sections"
             options={sections.map(s => ({ value: s, label: s }))} />
         </FilterField>
+        <MoreFiltersButton open={moreFilters} active={semester ? 1 : 0} onClick={() => setMoreFilters(v => !v)} />
+        {moreFilters && (
+          <FilterField label="Semester">
+            <SelectInput ariaLabel="Semester" value={semester} onChange={setSemester} allLabel="All semesters"
+              options={SEMESTER_OPTIONS.map(o => ({ value: String(o.value), label: o.label }))} />
+          </FilterField>
+        )}
       </FilterBar>
 
       {!ready ? (
@@ -152,7 +158,7 @@ export const SubjectsReport: React.FC = () => {
               { label: 'Average attendance', value: `${data.summary.averagePercentage}%`, tone: 'blue' }
             ]} />
 
-            <div ref={chartsRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <ChartsSection chartsRef={chartsRef} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <ChartCard
                 title={period === 'day' ? 'Attendance % by session' : 'Attendance % by day'}
                 hasData={data.trend.length > 0}
@@ -166,7 +172,7 @@ export const SubjectsReport: React.FC = () => {
               >
                 <PercentBarsChart data={data.breakdown.items} />
               </ChartCard>
-            </div>
+            </ChartsSection>
 
             <div className="space-y-3">
               <SectionTitle hint="Totals for every student across the sessions in this report.">Students</SectionTitle>

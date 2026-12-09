@@ -112,9 +112,9 @@ export const BlockListTab: React.FC = () => {
   }, [items, query]);
 
   return (
-    <div className="grid grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
       {/* Left: add */}
-      <form onSubmit={handleAdd} className="col-span-1 bg-pvpsit-card rounded-xl border border-pvpsit-border p-5 space-y-4 self-start">
+      <form onSubmit={handleAdd} className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-5 space-y-4 self-start">
         <div className="flex items-center space-x-2 text-pvpsit-danger">
           <Ban className="w-5 h-5" />
           <h3 className="font-bold text-sm">Add to Block List</h3>
@@ -168,14 +168,14 @@ export const BlockListTab: React.FC = () => {
       </form>
 
       {/* Right: list */}
-      <div className="col-span-2 bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden">
+      <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden">
         <div className="p-4 border-b border-pvpsit-border bg-slate-50 flex items-center justify-between gap-3">
           <h3 className="font-bold text-pvpsit-blue text-sm">Blocked students ({items.length})</h3>
           <div className="flex items-center gap-2">
             <input
               type="text"
               placeholder="Search roll number or name"
-              className="px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white focus:outline-none w-56"
+              className="px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white focus:outline-none w-full sm:w-56"
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
@@ -192,34 +192,36 @@ export const BlockListTab: React.FC = () => {
         ) : shown.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-400">{items.length === 0 ? 'No students are blocked.' : 'No matches.'}</div>
         ) : (
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 border-b border-pvpsit-border text-slate-600 font-semibold">
-              <tr>
-                <th className="px-4 py-3">Roll Number</th>
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Section</th>
-                <th className="px-4 py-3">Reason</th>
-                <th className="px-4 py-3">Added</th>
-                <th className="px-4 py-3 text-right">Remove</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {shown.map(i => (
-                <tr key={i.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-2.5 font-semibold text-pvpsit-dark">{i.rollNumber}</td>
-                  <td className="px-4 py-2.5">{i.studentName || <span className="text-slate-400">Not in roster</span>}</td>
-                  <td className="px-4 py-2.5">{i.section || '-'}</td>
-                  <td className="px-4 py-2.5">{i.reason || '-'}</td>
-                  <td className="px-4 py-2.5 whitespace-nowrap">{new Date(i.createdAt).toLocaleDateString()}</td>
-                  <td className="px-4 py-2.5 text-right">
-                    <button onClick={() => setToRemove(i)} className="p-1.5 text-slate-400 hover:text-pvpsit-danger" title="Remove from block list" aria-label={`Remove ${i.rollNumber}`}>
-                      <Trash className="w-4 h-4" />
-                    </button>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="bg-slate-50 border-b border-pvpsit-border text-slate-600 font-semibold">
+                <tr>
+                  <th className="px-4 py-3">Roll Number</th>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Section</th>
+                  <th className="px-4 py-3">Reason</th>
+                  <th className="px-4 py-3">Added</th>
+                  <th className="px-4 py-3 text-right">Remove</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {shown.map(i => (
+                  <tr key={i.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 font-semibold text-pvpsit-dark">{i.rollNumber}</td>
+                    <td className="px-4 py-2.5">{i.studentName || <span className="text-slate-400">Not in roster</span>}</td>
+                    <td className="px-4 py-2.5">{i.section || '-'}</td>
+                    <td className="px-4 py-2.5">{i.reason || '-'}</td>
+                    <td className="px-4 py-2.5 whitespace-nowrap">{new Date(i.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-2.5 text-right">
+                      <button onClick={() => setToRemove(i)} className="p-1.5 text-slate-400 hover:text-pvpsit-danger" title="Remove from block list" aria-label={`Remove ${i.rollNumber}`}>
+                        <Trash className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

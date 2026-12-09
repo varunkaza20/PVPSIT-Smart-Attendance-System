@@ -7,23 +7,22 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '../contexts/AuthContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { 
-  Eye, 
   Pencil, 
   Trash2, 
   Search, 
   Download, 
-  Clock, 
   Check, 
   X,
   FileSpreadsheet,
   AlertCircle
 } from 'lucide-react';
-import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
-import { useCurrentTerm } from '../hooks/useCurrentTerm';
+import { getAcademicYearOptions } from '../utils/academicYear';
 import { useLabelFilter, countStatuses, filterByLabels, badgesFor } from '../hooks/useLabelFilter';
 import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { ExportDialog } from '../components/ExportDialog';
-import { escapeHtml } from '../utils/escapeHtml';
+import { MoreFiltersButton } from '../components/MoreFiltersButton';
+import { SessionTable } from '../components/view/SessionTable';
+import { reportService } from '../services/reportService';
 
 interface IFaculty {
   _id: string;
@@ -104,22 +103,16 @@ export const ViewAttendance: React.FC = () => {
 
   // PAGE 1: Filters & Search for Regular
   const [filters, setFilters] = useState({
-    academicYear: getCurrentAcademicYear(),
-    year: '4',
-    semester: '1',
-    section: 'S1',
+    // Empty means "all": every session is listed until the user narrows it down
+    academicYear: '',
+    year: '',
+    semester: '',
+    section: '',
     date: '', // default to empty to allow loading previous sessions
     faculty: '',
     subject: ''
   });
-  // Start on the current term; wait for it so the first list is not for the wrong one
-  const { term, loaded: termLoaded } = useCurrentTerm();
-  const [termApplied, setTermApplied] = useState(false);
-  useEffect(() => {
-    if (!termLoaded) return;
-    if (term) setFilters((prev) => ({ ...prev, academicYear: term.academicYear, semester: String(term.semester) }));
-    setTermApplied(true);
-  }, [termLoaded, term]);
+  const [moreFilters, setMoreFilters] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
@@ -196,14 +189,9 @@ export const ViewAttendance: React.FC = () => {
     const request = ++listRequest.current;
     if (!quiet) setLoading(true);
     try {
-      const queryParams: any = {
-        search: debouncedCustomSearch,
-        sortBy: customSortBy
-      };
-      if (user?.role === 'ADMIN' && filters.faculty) {
-        queryParams.faculty = filters.faculty;
-      }
-      const res = await axios.get('/api/custom-attendance/sessions', { params: queryParams });
+      const res = await axios.get('/api/custom-attendance/sessions', {
+        params: { search: debouncedCustomSearch, sortBy: customSortBy }
+      });
       if (request === listRequest.current && res.data.success) {
         setCustomSessions(res.data.data);
       }
@@ -216,16 +204,16 @@ export const ViewAttendance: React.FC = () => {
 
   // Trigger fetches
   useEffect(() => {
-    if (activeTab === 'regular' && termApplied) {
+    if (activeTab === 'regular') {
       fetchSessions();
     }
-  }, [filters, activeTab, termApplied]);
+  }, [filters, activeTab]);
 
   useEffect(() => {
     if (activeTab === 'custom') {
       fetchCustomSessions();
     }
-  }, [debouncedCustomSearch, customSortBy, activeTab, filters.faculty]);
+  }, [debouncedCustomSearch, customSortBy, activeTab]);
 
   // 4. Retrieve single session details if param has sessionId
   const fetchSessionDetails = async (id: string, typeParam?: string) => {
@@ -504,103 +492,68 @@ export const ViewAttendance: React.FC = () => {
     toast.success('Spreadsheet generated and downloaded!');
   };
 
-  // Export to PDF
-  const exportToPDF = (session: IAttendanceSession, labels: string[]) => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      toast.error('Popup blocked. Enable popups to download PDF.');
-      return;
-    }
-
+  // Export to PDF: the server builds the file and the browser downloads it
+  const exportToPDF = async (session: IAttendanceSession, labels: string[]) => {
     const report = getReportData(session, labels);
-    const { pct } = report;
+    const time = (value: string) => new Date(value).toLocaleTimeString();
+    const about = activeTab === 'custom'
+      ? [
+          ['Title', session.sessionTitle || 'N/A'],
+          ['Description', session.description || 'N/A'],
+          ['Faculty', session.facultyId.fullName],
+          ['Venue', session.venue || 'N/A']
+        ]
+      : [
+          ['Subject', `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`],
+          ['Faculty', session.facultyId.fullName],
+          ['Class Section', session.section || 'N/A'],
+          ['Venue', session.laboratoryId?.laboratoryName || 'Theory Room']
+        ];
+    const details = [
+      ['Session Code', session.sessionCode],
+      ...about,
+      ['Date', new Date(session.startTime).toDateString()],
+      ['Time', `${time(session.startTime)} - ${session.endTime ? time(session.endTime) : 'N/A'}`],
+      ['Total Students', report.total],
+      ['Present', report.presentCount],
+      ['Absent', report.absentCount],
+      ['Attendance Percentage', `${report.pct}%`]
+    ];
 
-    const detailsHTML = activeTab === 'custom'
-      ? `
-        <div>
-          <p><strong>Title:</strong> ${session.sessionTitle || 'N/A'}</p>
-          <p><strong>Description:</strong> ${session.description || 'N/A'}</p>
-          <p><strong>Faculty:</strong> ${session.facultyId.fullName}</p>
-          <p><strong>Venue:</strong> ${session.venue || 'N/A'}</p>
-        </div>
-        <div>
-          <p><strong>Date:</strong> ${new Date(session.startTime).toDateString()}</p>
-          <p><strong>Time:</strong> ${new Date(session.startTime).toLocaleTimeString()} - ${session.endTime ? new Date(session.endTime).toLocaleTimeString() : 'N/A'}</p>
-          <p><strong>Total Students:</strong> ${report.total}</p>
-          <p><strong>Attendance Percentage:</strong> ${pct}%</p>
-        </div>
-      `
-      : `
-        <div>
-          <p><strong>Subject:</strong> ${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}</p>
-          <p><strong>Faculty:</strong> ${session.facultyId.fullName}</p>
-          <p><strong>Class Section:</strong> Section ${session.section}</p>
-          <p><strong>Venue:</strong> ${session.laboratoryId?.laboratoryName || 'Theory Room'}</p>
-        </div>
-        <div>
-          <p><strong>Date:</strong> ${new Date(session.startTime).toDateString()}</p>
-          <p><strong>Time:</strong> ${new Date(session.startTime).toLocaleTimeString()} - ${session.endTime ? new Date(session.endTime).toLocaleTimeString() : 'N/A'}</p>
-          <p><strong>Total Students:</strong> ${report.total}</p>
-          <p><strong>Attendance Percentage:</strong> ${pct}%</p>
-        </div>
-      `;
-
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>Session Report - ${session.sessionCode}</title>
-          <style>
-            body { font-family: sans-serif; padding: 30px; color: #333; }
-            h1 { color: #1e3a8a; margin-bottom: 5px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 12px; }
-            th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-            th { background-color: #f3f4f6; }
-            .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 15px; font-size: 13px; }
-            .status-badge { font-weight: bold; }
-          </style>
-        </head>
-        <body>
-          <h1>PVPSIT Smart Attendance System</h1>
-          <h3>Session Code: ${session.sessionCode}</h3>
-          <hr />
-          <div class="grid">
-            ${detailsHTML}
-          </div>
-          ${report.note ? `<p style="font-size:13px;"><strong>Filter:</strong> ${escapeHtml(report.note)}</p>` : ''}
-          <table>
-            <thead>
-              <tr>
-                <th>Roll Number</th>
-                <th>Student Name</th>
-                ${report.showLabels ? '<th>Labels</th>' : ''}
-                <th>Section</th>
-                <th>Status</th>
-                <th>Away Minutes</th>
-                <th>Total Scans</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${report.records.map(r => `
-                <tr>
-                  <td><strong>${escapeHtml(r.rollNumber)}</strong></td>
-                  <td>${escapeHtml(r.studentName)}</td>
-                  ${report.showLabels ? `<td>${escapeHtml(report.labelsOf(r.rollNumber))}</td>` : ''}
-                  <td>${escapeHtml(r.section || 'N/A')}</td>
-                  <td class="status-badge">${r.status}</td>
-                  <td>${r.totalAwayMinutes} mins</td>
-                  <td>${r.scans.length} scans</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-          <p style="margin-top:40px; font-size:10px; color:#888;">Generated automatically on ${new Date().toLocaleString()}</p>
-          <script>
-            window.onload = function() { window.print(); window.close(); }
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
+    const waiting = toast.loading('Preparing PDF...');
+    try {
+      const { blob } = await reportService.export('pdf', {
+        reportType: `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}`,
+        title: 'Attendance Session Report',
+        filters: report.note ? [{ label: 'Students', value: report.note }] : [],
+        charts: [],
+        tables: [
+          { title: 'Session Details', columns: ['Detail', 'Value'], rows: details },
+          {
+            title: 'Students',
+            columns: ['Roll Number', 'Student Name', ...(report.showLabels ? ['Labels'] : []), 'Section', 'Status', 'Away Minutes', 'Total Scans'],
+            rows: report.records.map((r) => [
+              r.rollNumber,
+              r.studentName,
+              ...(report.showLabels ? [report.labelsOf(r.rollNumber)] : []),
+              r.section || session.section || 'N/A',
+              r.status,
+              r.totalAwayMinutes,
+              r.scans.length
+            ])
+          }
+        ]
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success('PDF downloaded!', { id: waiting });
+    } catch {
+      toast.error('Could not create the PDF.', { id: waiting });
+    }
   };
 
   const handleFilterUpdate = (updater: (prev: any) => any) => {
@@ -610,6 +563,44 @@ export const ViewAttendance: React.FC = () => {
   };
 
   const filteredRegularSessions = getFilteredRegularSessions();
+  const hiddenFiltersInUse = [filters.academicYear, filters.year, filters.semester, filters.faculty].filter(Boolean).length;
+
+  const closeSession = () => { setSelectedSession(null); setSelectedStudentHistory(null); };
+  const canModifySelected = !!selectedSession && (user?.role === 'ADMIN' || selectedSession.facultyId?._id === user?.id);
+
+  const shortDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const clockTime = (value: string) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // When and where the opened session took place
+  const whenText = (session: IAttendanceSession) =>
+    `${shortDate(session.eventDate || session.startTime)}, ${clockTime(session.startTime)}${session.endTime ? ` - ${clockTime(session.endTime)}` : ''}`;
+
+  const toRow = (s: IAttendanceSession, custom: boolean) => {
+    const present = s.presentCount !== undefined ? s.presentCount : (s.attendance || []).filter(r => r.status === 'PRESENT').length;
+    const percentage = s.attendancePercentage !== undefined
+      ? Math.round(s.attendancePercentage)
+      : (s.totalStudents > 0 ? Math.round((present / s.totalStudents) * 100) : 0);
+    return {
+      id: s._id,
+      date: shortDate(s.eventDate || s.startTime),
+      name: custom ? s.sessionTitle || s.sessionCode : `${s.subjectId?.shortName || 'N/A'} - ${s.subjectId?.subjectName || 'No Subject'}`,
+      where: custom ? s.venue || '-' : s.section || '-',
+      faculty: s.facultyId?.fullName || 'N/A',
+      present,
+      total: s.totalStudents || 0,
+      percentage,
+      status: s.sessionStatus && s.sessionStatus !== 'COMPLETED' ? s.sessionStatus : undefined
+    };
+  };
+
+  const deleteButton = canModifySelected && (
+    <button
+      onClick={() => handleDeleteRequest(selectedSession!._id)}
+      className="flex items-center px-3.5 py-2 text-xs font-bold text-pvpsit-danger bg-red-50 hover:bg-pvpsit-danger hover:text-white transition-all rounded-lg"
+    >
+      <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+      Delete session
+    </button>
+  );
   const rosterList = getFilteredRosterList();
   const uniqueRosterSections = getRosterSections();
   // Counts on the details page follow the label filter
@@ -631,33 +622,11 @@ export const ViewAttendance: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       
-      {/* 1. BREADCRUMBS & HEADER */}
-      <div className="border-b border-pvpsit-border pb-4">
-        {selectedSession && activeTab === 'custom' ? (
-          <div className="flex items-center space-x-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            <span>View Attendance</span>
-            <span>&gt;</span>
-            <span>Custom Attendance</span>
-            <span>&gt;</span>
-            <span className="text-pvpsit-blue">{selectedSession.sessionTitle}</span>
-          </div>
-        ) : (
-          <div className="flex items-center space-x-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            <span>View Attendance</span>
-            <span>&gt;</span>
-            <span className="text-pvpsit-blue">{activeTab === 'regular' ? 'Regular Attendance' : 'Custom Attendance'}</span>
-          </div>
-        )}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-pvpsit-blue">View Attendance</h1>
-            <p className="text-xs text-slate-500 mt-1">Review, manage, edit, and delete completed attendance sessions.</p>
-          </div>
-        </div>
-      </div>
+      {/* 1. HEADER */}
+      <h1 className="text-2xl font-bold text-pvpsit-blue">View Attendance</h1>
 
       {/* 2. TAB SELECTION */}
-      <div className="flex border-b border-pvpsit-border bg-white rounded-xl overflow-hidden p-1.5 space-x-1 shadow-sm">
+      <div className="flex border-b border-pvpsit-border bg-white rounded-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1 shadow-sm">
         <button
           onClick={() => {
             setActiveTab('regular');
@@ -689,116 +658,123 @@ export const ViewAttendance: React.FC = () => {
       {/* =========================================================================== */}
       {activeTab === 'regular' && (
         <>
-          {/* SEARCH & FILTERS BOX (ALWAYS VISIBLE FOR REGULAR) */}
-          <div className="bg-white rounded-xl border border-pvpsit-border p-5 shadow-sm space-y-4">
-            
-            <div className="grid grid-cols-4 gap-4">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Academic Year</label>
-                <select
-                  className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                  value={filters.academicYear}
-                  onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, academicYear: e.target.value }))}
-                >
-                  {getAcademicYearOptions().map((ay) => (
-                    <option key={ay} value={ay}>{ay}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Year</label>
-                <select
-                  className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                  value={filters.year}
-                  onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, year: e.target.value }))}
-                >
-                  <option value="2">2nd Year</option>
-                  <option value="3">3rd Year</option>
-                  <option value="4">4th Year</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Semester</label>
-                <select
-                  className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                  value={filters.semester}
-                  onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, semester: e.target.value }))}
-                >
-                  <option value="1">1st Sem</option>
-                  <option value="2">2nd Sem</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Section</label>
-                <select
-                  className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                  value={filters.section}
-                  onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, section: e.target.value }))}
-                >
-                  <option value="S1">S1</option>
-                  <option value="S2">S2</option>
-                  <option value="S3">S3</option>
-                  <option value="S4">S4</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Date</label>
-                <input
-                  type="date"
-                  className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                  value={filters.date}
-                  onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, date: e.target.value }))}
-                />
-              </div>
-
-              {user?.role === 'ADMIN' && (
+          {/* FILTERS: only on the list, so an opened session has the screen to itself */}
+          {!selectedSession && (
+            <div className="bg-white rounded-xl border border-pvpsit-border p-4 shadow-sm space-y-3">
+              <div className="grid grid-cols-2 md:grid-cols-[10rem_11rem_1fr_auto] gap-3 items-end [&>*]:min-w-0">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Faculty Filter</label>
+                  <label htmlFor="filter-section" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Section</label>
                   <select
+                    id="filter-section"
                     className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                    value={filters.faculty}
-                    onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, faculty: e.target.value }))}
+                    value={filters.section}
+                    onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, section: e.target.value }))}
                   >
-                    <option value="">All Faculty Members</option>
-                    {faculties.map((f) => (
-                      <option key={f._id} value={f._id}>{f.fullName}</option>
-                    ))}
+                    <option value="">All Sections</option>
+                    <option value="S1">S1</option>
+                    <option value="S2">S2</option>
+                    <option value="S3">S3</option>
+                    <option value="S4">S4</option>
                   </select>
                 </div>
-              )}
-
-              <div className={user?.role === 'ADMIN' ? 'col-span-1' : 'col-span-2'}>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Search Keywords</label>
-                <div className="relative">
+                <div>
+                  <label htmlFor="filter-date" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Date</label>
                   <input
-                    type="text"
-                    placeholder="Search by Subject, Faculty, or Roll..."
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSelectedSession(null);
-                      setSelectedStudentHistory(null);
-                      setSearchQuery(e.target.value);
-                    }}
-                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg focus:outline-none focus:border-pvpsit-blue"
+                    id="filter-date"
+                    type="date"
+                    className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                    value={filters.date}
+                    onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, date: e.target.value }))}
                   />
-                  <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-slate-400" />
+                </div>
+                <div className="col-span-2 md:col-span-1">
+                  <label htmlFor="filter-search" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Search</label>
+                  <div className="relative">
+                    <input
+                      id="filter-search"
+                      type="text"
+                      placeholder="Search by Subject, Faculty, or Roll..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg focus:outline-none focus:border-pvpsit-blue"
+                    />
+                    <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-slate-400" />
+                  </div>
+                </div>
+                <div className="col-span-2 md:col-span-1 flex flex-col">
+                  <MoreFiltersButton open={moreFilters} active={hiddenFiltersInUse} onClick={() => setMoreFilters((v) => !v)} />
                 </div>
               </div>
-            </div>
 
-          </div>
+              {moreFilters && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-slate-100 pt-3">
+                  <div>
+                    <label htmlFor="filter-academicYear" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Academic Year</label>
+                    <select
+                      id="filter-academicYear"
+                      className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                      value={filters.academicYear}
+                      onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, academicYear: e.target.value }))}
+                    >
+                      <option value="">All Years</option>
+                      {getAcademicYearOptions().map((ay) => (
+                        <option key={ay} value={ay}>{ay}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="filter-year" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Year</label>
+                    <select
+                      id="filter-year"
+                      className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                      value={filters.year}
+                      onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, year: e.target.value }))}
+                    >
+                      <option value="">All</option>
+                      <option value="2">2nd Year</option>
+                      <option value="3">3rd Year</option>
+                      <option value="4">4th Year</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="filter-semester" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Semester</label>
+                    <select
+                      id="filter-semester"
+                      className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                      value={filters.semester}
+                      onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, semester: e.target.value }))}
+                    >
+                      <option value="">Both</option>
+                      <option value="1">1st Sem</option>
+                      <option value="2">2nd Sem</option>
+                    </select>
+                  </div>
+                  {user?.role === 'ADMIN' && (
+                    <div>
+                      <label htmlFor="filter-faculty" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Faculty</label>
+                      <select
+                        id="filter-faculty"
+                        className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                        value={filters.faculty}
+                        onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, faculty: e.target.value }))}
+                      >
+                        <option value="">All Faculty Members</option>
+                        {faculties.map((f) => (
+                          <option key={f._id} value={f._id}>{f.fullName}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {!selectedSession ? (
             /* REGULAR LIST VIEW */
             <div className="space-y-4 animate-fade-in">
               <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Timetable Sessions List ({filteredRegularSessions.length})
+                Sessions ({sessions.length >= 2000 ? 'newest 2000 shown, use the filters to find older' : filteredRegularSessions.length})
               </h3>
 
               {loading ? (
@@ -812,124 +788,39 @@ export const ViewAttendance: React.FC = () => {
                   <p className="text-xs font-semibold">No regular attendance sessions match these parameters.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4">
-                  {filteredRegularSessions.map((session) => {
-                    const present = session.presentCount !== undefined 
-                      ? session.presentCount 
-                      : (session.attendance ? session.attendance.filter(r => r.status === 'PRESENT').length : 0);
-                    const pct = session.attendancePercentage !== undefined 
-                      ? Math.round(session.attendancePercentage) 
-                      : (session.totalStudents > 0 ? Math.round((present / session.totalStudents) * 100) : 0);
-                    const absent = session.totalStudents - present;
-                    
-                    const isOwner = session.facultyId._id === user?.id;
-                    const canModify = user?.role === 'ADMIN' || isOwner;
-
-                    return (
-                      <div 
-                        key={session._id} 
-                        className="bg-white rounded-xl border-2 border-pvpsit-border hover:border-slate-300 p-5 shadow-sm flex items-center justify-between transition-all"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center space-x-2">
-                            <span className="text-[9px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded uppercase">
-                              REGULAR
-                            </span>
-                            <span className="text-[9px] font-bold bg-blue-50 text-pvpsit-blue px-2 py-0.5 rounded">
-                              {session.sessionCode}
-                            </span>
-                          </div>
-
-                          <h4 className="text-base font-bold text-pvpsit-dark">
-                            {session.subjectId?.shortName || 'N/A'} - {session.subjectId?.subjectName || 'No Subject'}
-                          </h4>
-                          
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500 font-semibold">
-                            <span className="flex items-center">
-                              <Clock className="w-3.5 h-3.5 mr-1.5 text-slate-400" />
-                              {new Date(session.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              {session.endTime && ` - ${new Date(session.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
-                            </span>
-                            <span>Section: S{session.section}</span>
-                            <span>Faculty: {session.facultyId.fullName}</span>
-                            <span>Venue: {session.laboratoryId?.laboratoryName || 'Theory Room'}</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center space-x-6">
-                          <div className="text-right space-y-1">
-                            <div className="text-[10px] font-bold text-slate-400 uppercase">Attendance Rate</div>
-                            <span className={`text-lg font-black ${
-                              pct >= 75 ? 'text-pvpsit-success' : pct >= 50 ? 'text-pvpsit-warning' : 'text-pvpsit-danger'
-                            }`}>{pct}%</span>
-                            <div className="text-[10px] text-slate-500 font-semibold">
-                              {present} Present / {absent} Absent
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col space-y-1.5 border-l border-slate-100 pl-4">
-                            <button
-                              onClick={() => fetchSessionDetails(session._id)}
-                              className="flex items-center justify-center px-4 py-2 text-xs font-bold text-pvpsit-blue bg-blue-50 hover:bg-pvpsit-blue hover:text-white transition-all rounded-lg"
-                            >
-                              <Eye className="w-3.5 h-3.5 mr-1" />
-                              View
-                            </button>
-                            
-                            {canModify && (
-                              <>
-                                <button
-                                  onClick={async () => {
-                                    // The card is only a summary: editing needs the full student list
-                                    await fetchSessionDetails(session._id);
-                                    toast.success(`Edit mode active for ${session.sessionCode}.`);
-                                  }}
-                                  className="flex items-center justify-center px-4 py-2 text-xs font-bold text-slate-600 bg-slate-50 hover:bg-slate-100 transition-all rounded-lg"
-                                >
-                                  <Pencil className="w-3.5 h-3.5 mr-1" />
-                                  Edit
-                                </button>
-                                
-                                <button
-                                  onClick={() => handleDeleteRequest(session._id)}
-                                  className="flex items-center justify-center px-4 py-2 text-xs font-bold text-pvpsit-danger bg-red-50 hover:bg-pvpsit-danger hover:text-white transition-all rounded-lg"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 mr-1" />
-                                  Delete
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SessionTable
+                  rows={filteredRegularSessions.map((session) => toRow(session, false))}
+                  nameHeading="Subject"
+                  whereHeading="Section"
+                  showFaculty={user?.role === 'ADMIN'}
+                  onOpen={(id) => fetchSessionDetails(id)}
+                />
               )}
             </div>
           ) : (
             /* REGULAR DETAILED VIEW */
-            <div className="bg-white rounded-xl border border-pvpsit-border p-6 shadow-md space-y-6 animate-fade-in">
+            <div className="bg-white rounded-xl border border-pvpsit-border p-3 sm:p-6 shadow-md space-y-6 animate-fade-in">
               
-              <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
-                <div className="flex items-center space-x-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-pvpsit-border pb-4">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                   <button 
-                    onClick={() => { setSelectedSession(null); setSelectedStudentHistory(null); }}
+                    onClick={closeSession}
                     className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-all rounded-lg"
                   >
                     ← Back to Sessions List
                   </button>
                   <div>
-                    <span className="text-[9px] font-bold text-pvpsit-blue bg-blue-50 px-2 py-0.5 rounded uppercase">
-                      Roster Details
-                    </span>
-                    <h3 className="font-extrabold text-pvpsit-dark mt-1 text-base">{selectedSession.sessionCode}</h3>
+                    <h3 className="font-extrabold text-pvpsit-dark text-base">{selectedSession.sessionCode}</h3>
+                    <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                      {whenText(selectedSession)} · Section {selectedSession.section} · {selectedSession.laboratoryId?.laboratoryName || 'Theory Room'}
+                    </p>
                   </div>
                 </div>
+                {deleteButton}
               </div>
 
               {/* Stats Overview */}
-              <div className="grid grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Roster Count</div>
                   <div className="text-xl font-black text-pvpsit-dark mt-1">{shownTotal}</div>
@@ -953,9 +844,9 @@ export const ViewAttendance: React.FC = () => {
               </div>
 
               {/* Action buttons */}
-              <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border flex items-center justify-between">
+              <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-bold text-slate-500">Download Reports:</span>
-                <div className="flex space-x-3">
+                <div className="flex flex-wrap gap-3">
                   <button
                     onClick={() => handleExportClick('excel')}
                     className="flex items-center px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-650 border border-emerald-250 text-xs font-bold rounded-lg transition-colors"
@@ -984,52 +875,54 @@ export const ViewAttendance: React.FC = () => {
 
                 <div className="border border-pvpsit-border rounded-xl overflow-hidden bg-white shadow-sm">
                   {filterBar}
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
-                      <tr>
-                        <th className="py-3 px-4">Roll Number</th>
-                        <th className="py-3 px-4">Student Name</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Away Duration</th>
-                        <th className="py-3 px-4">Scan count</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {labelledRecords.map((record) => (
-                        <tr 
-                          key={record.rollNumber}
-                          onClick={() => setSelectedStudentHistory(record)}
-                          className="hover:bg-slate-50/60 cursor-pointer transition-colors"
-                        >
-                          <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
-                          <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
-                            {record.studentName}
-                            <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              record.status === 'PRESENT' ? 'bg-green-100 text-green-700' :
-                              record.status === 'AWAY' ? 'bg-orange-100 text-orange-700' :
-                              'bg-red-100 text-red-700'
-                            }`}>
-                              {record.status}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-slate-500 font-semibold">{record.totalAwayMinutes} mins</td>
-                          <td className="py-3.5 px-4 text-slate-400 font-bold">{record.scans.length} scans</td>
-                          <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={() => handleEditClick(record)}
-                              className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-pvpsit-blue rounded-lg transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
+                        <tr>
+                          <th className="py-3 px-4">Roll Number</th>
+                          <th className="py-3 px-4">Student Name</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4">Away Duration</th>
+                          <th className="py-3 px-4">Scan count</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {labelledRecords.map((record) => (
+                          <tr 
+                            key={record.rollNumber}
+                            onClick={() => setSelectedStudentHistory(record)}
+                            className="hover:bg-slate-50/60 cursor-pointer transition-colors"
+                          >
+                            <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
+                            <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
+                              {record.studentName}
+                              <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                record.status === 'PRESENT' ? 'bg-green-100 text-green-700' :
+                                record.status === 'AWAY' ? 'bg-orange-100 text-orange-700' :
+                                'bg-red-100 text-red-700'
+                              }`}>
+                                {record.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-500 font-semibold">{record.totalAwayMinutes} mins</td>
+                            <td className="py-3.5 px-4 text-slate-400 font-bold">{record.scans.length} scans</td>
+                            <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                onClick={() => handleEditClick(record)}
+                                className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-pvpsit-blue rounded-lg transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
 
@@ -1048,8 +941,8 @@ export const ViewAttendance: React.FC = () => {
             <div className="space-y-6 animate-fade-in">
               
               {/* SEARCH & SORT PANEL (NO METADATA FILTERS ROW AT ALL) */}
-              <div className="bg-white rounded-xl border border-pvpsit-border p-5 shadow-sm grid grid-cols-3 gap-4 items-end">
-                <div className="col-span-2">
+              <div className="bg-white rounded-xl border border-pvpsit-border p-5 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Search Sessions</label>
                   <div className="relative">
                     <input
@@ -1096,145 +989,41 @@ export const ViewAttendance: React.FC = () => {
                     <p className="text-xs text-slate-400 font-semibold max-w-sm mx-auto">Create a new Custom Attendance Session to start recording attendance.</p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4">
-                    {customSessions.map((session) => {
-                      const present = session.presentCount || 0;
-                      const total = session.totalStudents || 0;
-                      const pct = session.attendancePercentage !== undefined 
-                        ? Math.round(session.attendancePercentage) 
-                        : (total > 0 ? Math.round((present / total) * 100) : 0);
-
-                      const dateStr = new Date(session.eventDate || session.startTime).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric'
-                      });
-
-                      const timeStr = new Date(session.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + 
-                        (session.endTime ? ` - ${new Date(session.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '');
-
-                      const isOwner = session.facultyId?._id === user?.id;
-                      const canModify = user?.role === 'ADMIN' || isOwner;
-
-                      return (
-                        <div 
-                          key={session._id} 
-                          className="bg-white rounded-xl border-2 border-pvpsit-border hover:border-slate-300 p-5 shadow-sm flex items-center justify-between transition-all"
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-center space-x-2">
-                              <span className="text-[9px] font-bold bg-orange-50 text-orange-600 px-2 py-0.5 rounded uppercase border border-orange-100">
-                                CUSTOM SDP
-                              </span>
-                              <span className="text-[9px] font-bold bg-blue-50 text-pvpsit-blue px-2 py-0.5 rounded font-mono">
-                                Code: {session.sessionCode}
-                              </span>
-                              <span className={`text-[9px] font-bold px-2 py-0.5 rounded uppercase ${
-                                session.sessionStatus === 'COMPLETED' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                              }`}>
-                                {session.sessionStatus}
-                              </span>
-                            </div>
-
-                            <h4 className="text-base font-extrabold text-pvpsit-dark">
-                              {session.sessionTitle}
-                            </h4>
-                            
-                            {session.description && (
-                              <p className="text-[11px] text-slate-450 font-semibold line-clamp-1 max-w-xl">
-                                {session.description}
-                              </p>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500 font-semibold">
-                              <span>Venue: {session.venue}</span>
-                              <span>Date: {dateStr}</span>
-                              <span>Time: {timeStr}</span>
-                              <span>Faculty: {session.facultyId?.fullName || 'N/A'}</span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center space-x-6">
-                            
-                            {/* Attendance statistics brief */}
-                            <div className="text-right space-y-1">
-                              <div className="text-[10px] font-bold text-slate-400 uppercase">Attendance Rate</div>
-                              <span className={`text-lg font-black ${
-                                pct >= 75 ? 'text-pvpsit-success' : pct >= 50 ? 'text-pvpsit-warning' : 'text-pvpsit-danger'
-                              }`}>{pct}%</span>
-                              <div className="text-[10px] text-slate-500 font-semibold">
-                                {total} Participants
-                              </div>
-                            </div>
-
-                            {/* Action buttons */}
-                            <div className="flex flex-col space-y-1.5 border-l border-slate-100 pl-4">
-                              <button
-                                onClick={() => fetchSessionDetails(session._id)}
-                                className="flex items-center justify-center px-4 py-2 text-xs font-bold text-pvpsit-blue bg-blue-50 hover:bg-pvpsit-blue hover:text-white transition-all rounded-lg"
-                              >
-                                <Eye className="w-3.5 h-3.5 mr-1" />
-                                View
-                              </button>
-                              
-                              {canModify && (
-                                <>
-                                  <button
-                                    onClick={() => {
-                                      fetchSessionDetails(session._id).then(() => {
-                                        toast.success(`Edit mode active for ${session.sessionCode}.`);
-                                      });
-                                    }}
-                                    className="flex items-center justify-center px-4 py-2 text-xs font-bold text-slate-600 bg-slate-50 hover:bg-slate-100 transition-all rounded-lg"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5 mr-1" />
-                                    Edit
-                                  </button>
-                                  
-                                  <button
-                                    onClick={() => handleDeleteRequest(session._id)}
-                                    className="flex items-center justify-center px-4 py-2 text-xs font-bold text-pvpsit-danger bg-red-50 hover:bg-pvpsit-danger hover:text-white transition-all rounded-lg"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5 mr-1" />
-                                    Delete
-                                  </button>
-                                </>
-                              )}
-                            </div>
-
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <SessionTable
+                    rows={customSessions.map((session) => toRow(session, true))}
+                    nameHeading="Session"
+                    whereHeading="Venue"
+                    showFaculty={user?.role === 'ADMIN'}
+                    onOpen={(id) => fetchSessionDetails(id)}
+                  />
                 )}
               </div>
 
             </div>
           ) : (
             /* PAGE 2: DETAILED SESSION VIEW AND DRILL DOWN */
-            <div className="bg-white rounded-xl border border-pvpsit-border p-6 shadow-md space-y-6 animate-fade-in">
+            <div className="bg-white rounded-xl border border-pvpsit-border p-3 sm:p-6 shadow-md space-y-6 animate-fade-in">
               
               {/* Back strip */}
-              <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
-                <div className="flex items-center space-x-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-pvpsit-border pb-4">
+                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                   <button 
-                    onClick={() => { setSelectedSession(null); setSelectedStudentHistory(null); }}
+                    onClick={closeSession}
                     className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-all rounded-lg"
                   >
                     ← Back to Sessions
                   </button>
                   <div>
-                    <span className="text-[9px] font-bold text-pvpsit-blue bg-blue-50 px-2 py-0.5 rounded uppercase">
-                      Custom Session Details
-                    </span>
-                    <h3 className="font-extrabold text-pvpsit-dark mt-1 text-base">{selectedSession.sessionTitle}</h3>
+                    <h3 className="font-extrabold text-pvpsit-dark text-base">{selectedSession.sessionTitle}</h3>
+                    <p className="text-xs text-slate-500 font-semibold mt-0.5">{whenText(selectedSession)}</p>
+                    {selectedSession.description && <p className="text-xs text-slate-400 mt-0.5">{selectedSession.description}</p>}
                   </div>
                 </div>
+                {deleteButton}
               </div>
 
               {/* Stats Overview */}
-              <div className="grid grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
                   <div className="text-[9px] font-bold text-slate-400 uppercase">Participants</div>
                   <div className="text-xl font-black text-pvpsit-dark mt-1">{shownTotal}</div>
@@ -1260,7 +1049,7 @@ export const ViewAttendance: React.FC = () => {
               </div>
 
               {/* Metadata details row */}
-              <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-xl grid grid-cols-3 gap-4 text-xs font-semibold text-slate-650">
+              <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-semibold text-slate-650">
                 <div>
                   <span className="text-[9px] text-slate-400 uppercase block">Training Code</span>
                   <span className="text-pvpsit-blue font-mono font-bold text-sm mt-0.5 block">{selectedSession.sessionCode}</span>
@@ -1276,9 +1065,9 @@ export const ViewAttendance: React.FC = () => {
               </div>
 
               {/* Downloads & Roster Details */}
-              <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border flex items-center justify-between">
+              <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-bold text-slate-500">Download Reports:</span>
-                <div className="flex space-x-3">
+                <div className="flex flex-wrap gap-3">
                   <button
                     onClick={() => handleExportClick('excel')}
                     className="flex items-center px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-xs font-bold rounded-lg transition-colors"
@@ -1341,64 +1130,66 @@ export const ViewAttendance: React.FC = () => {
 
                 <div className="border border-pvpsit-border rounded-xl overflow-hidden bg-white shadow-sm">
                   {filterBar}
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
-                      <tr>
-                        <th className="py-3 px-4">Roll Number</th>
-                        <th className="py-3 px-4">Student Name</th>
-                        <th className="py-3 px-4">Section</th>
-                        <th className="py-3 px-4">Attendance Status</th>
-                        <th className="py-3 px-4">Away Duration</th>
-                        <th className="py-3 px-4">Scan count</th>
-                        <th className="py-3 px-4">Last Scan Time</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {rosterList.length === 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border font-semibold">
                         <tr>
-                          <td colSpan={8} className="py-8 text-center font-semibold text-slate-400 text-xs">
-                            No students match the current search filters.
-                          </td>
+                          <th className="py-3 px-4">Roll Number</th>
+                          <th className="py-3 px-4">Student Name</th>
+                          <th className="py-3 px-4">Section</th>
+                          <th className="py-3 px-4">Attendance Status</th>
+                          <th className="py-3 px-4">Away Duration</th>
+                          <th className="py-3 px-4">Scan count</th>
+                          <th className="py-3 px-4">Last Scan Time</th>
+                          <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
-                      ) : (
-                        rosterList.map((record) => (
-                          <tr 
-                            key={record.rollNumber}
-                            onClick={() => setSelectedStudentHistory(record)}
-                            className="hover:bg-slate-50/60 cursor-pointer transition-colors"
-                          >
-                            <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
-                            <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
-                            {record.studentName}
-                            <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
-                          </td>
-                            <td className="py-3.5 px-4 font-semibold text-slate-500">{record.section || 'N/A'}</td>
-                            <td className="py-3.5 px-4">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                record.status === 'PRESENT' ? 'bg-green-100 text-green-700' :
-                                record.status === 'AWAY' ? 'bg-orange-100 text-orange-700' :
-                                'bg-red-100 text-red-700'
-                              }`}>
-                                {record.status}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-slate-500 font-semibold">{record.totalAwayMinutes} mins</td>
-                            <td className="py-3.5 px-4 text-slate-455 font-bold">{record.scans.length} scans</td>
-                            <td className="py-3.5 px-4 text-slate-450 font-mono">{getLastScanTimeStr(record)}</td>
-                            <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                              <button
-                                onClick={() => handleEditClick(record)}
-                                className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-pvpsit-blue rounded-lg transition-colors"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {rosterList.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-8 text-center font-semibold text-slate-400 text-xs">
+                              No students match the current search filters.
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          rosterList.map((record) => (
+                            <tr 
+                              key={record.rollNumber}
+                              onClick={() => setSelectedStudentHistory(record)}
+                              className="hover:bg-slate-50/60 cursor-pointer transition-colors"
+                            >
+                              <td className="py-3.5 px-4 font-bold text-slate-700 font-mono">{record.rollNumber}</td>
+                              <td className="py-3.5 px-4 font-semibold text-pvpsit-dark">
+                              {record.studentName}
+                              <LabelBadges labels={labelFilter.badgesFor(record.rollNumber)} />
+                            </td>
+                              <td className="py-3.5 px-4 font-semibold text-slate-500">{record.section || 'N/A'}</td>
+                              <td className="py-3.5 px-4">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  record.status === 'PRESENT' ? 'bg-green-100 text-green-700' :
+                                  record.status === 'AWAY' ? 'bg-orange-100 text-orange-700' :
+                                  'bg-red-100 text-red-700'
+                                }`}>
+                                  {record.status}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-slate-500 font-semibold">{record.totalAwayMinutes} mins</td>
+                              <td className="py-3.5 px-4 text-slate-455 font-bold">{record.scans.length} scans</td>
+                              <td className="py-3.5 px-4 text-slate-450 font-mono">{getLastScanTimeStr(record)}</td>
+                              <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  onClick={() => handleEditClick(record)}
+                                  className="p-1.5 hover:bg-slate-100 text-slate-400 hover:text-pvpsit-blue rounded-lg transition-colors"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
 
@@ -1409,7 +1200,7 @@ export const ViewAttendance: React.FC = () => {
 
       {/* STUDENT HISTORY MODAL TIMELINE OVERLAY */}
       {selectedStudentHistory && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
@@ -1476,7 +1267,7 @@ export const ViewAttendance: React.FC = () => {
 
       {/* EDIT MODAL DIALOG OVERLAY */}
       {editingRecord && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+        <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue">Adjust Student Attendance</h3>
@@ -1493,7 +1284,7 @@ export const ViewAttendance: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-pvpsit-dark mb-1.5">Change Status To *</label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setEditStatus('PRESENT')}
