@@ -563,7 +563,7 @@ export const ViewAttendance: React.FC = () => {
   };
 
   const filteredRegularSessions = getFilteredRegularSessions();
-  const hiddenFiltersInUse = [filters.academicYear, filters.year, filters.semester, filters.faculty].filter(Boolean).length;
+  const hiddenFiltersInUse = [filters.academicYear, filters.semester, filters.date, filters.faculty].filter(Boolean).length;
 
   const closeSession = () => { setSelectedSession(null); setSelectedStudentHistory(null); };
   const canModifySelected = !!selectedSession && (user?.role === 'ADMIN' || selectedSession.facultyId?._id === user?.id);
@@ -661,7 +661,21 @@ export const ViewAttendance: React.FC = () => {
           {/* FILTERS: only on the list, so an opened session has the screen to itself */}
           {!selectedSession && (
             <div className="bg-white rounded-xl border border-pvpsit-border p-4 shadow-sm space-y-3">
-              <div className="grid grid-cols-2 md:grid-cols-[10rem_11rem_1fr_auto] gap-3 items-end [&>*]:min-w-0">
+              <div className="grid grid-cols-2 md:grid-cols-[9rem_9rem_1fr_auto] gap-3 items-end [&>*]:min-w-0">
+                <div>
+                  <label htmlFor="filter-year" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Year</label>
+                  <select
+                    id="filter-year"
+                    className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                    value={filters.year}
+                    onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, year: e.target.value }))}
+                  >
+                    <option value="">All Years</option>
+                    <option value="2">2nd Year</option>
+                    <option value="3">3rd Year</option>
+                    <option value="4">4th Year</option>
+                  </select>
+                </div>
                 <div>
                   <label htmlFor="filter-section" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Section</label>
                   <select
@@ -676,16 +690,6 @@ export const ViewAttendance: React.FC = () => {
                     <option value="S3">S3</option>
                     <option value="S4">S4</option>
                   </select>
-                </div>
-                <div>
-                  <label htmlFor="filter-date" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Date</label>
-                  <input
-                    id="filter-date"
-                    type="date"
-                    className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                    value={filters.date}
-                    onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, date: e.target.value }))}
-                  />
                 </div>
                 <div className="col-span-2 md:col-span-1">
                   <label htmlFor="filter-search" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Search</label>
@@ -707,7 +711,7 @@ export const ViewAttendance: React.FC = () => {
               </div>
 
               {moreFilters && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-slate-100 pt-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-slate-100 pt-3 [&>*]:min-w-0">
                   <div>
                     <label htmlFor="filter-academicYear" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Academic Year</label>
                     <select
@@ -716,24 +720,10 @@ export const ViewAttendance: React.FC = () => {
                       value={filters.academicYear}
                       onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, academicYear: e.target.value }))}
                     >
-                      <option value="">All Years</option>
+                      <option value="">All</option>
                       {getAcademicYearOptions().map((ay) => (
                         <option key={ay} value={ay}>{ay}</option>
                       ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="filter-year" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Year</label>
-                    <select
-                      id="filter-year"
-                      className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
-                      value={filters.year}
-                      onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, year: e.target.value }))}
-                    >
-                      <option value="">All</option>
-                      <option value="2">2nd Year</option>
-                      <option value="3">3rd Year</option>
-                      <option value="4">4th Year</option>
                     </select>
                   </div>
                   <div>
@@ -748,6 +738,16 @@ export const ViewAttendance: React.FC = () => {
                       <option value="1">1st Sem</option>
                       <option value="2">2nd Sem</option>
                     </select>
+                  </div>
+                  <div>
+                    <label htmlFor="filter-date" className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Date</label>
+                    <input
+                      id="filter-date"
+                      type="date"
+                      className="w-full px-2.5 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-slate-50 font-semibold focus:outline-none"
+                      value={filters.date}
+                      onChange={(e) => handleFilterUpdate((prev) => ({ ...prev, date: e.target.value }))}
+                    />
                   </div>
                   {user?.role === 'ADMIN' && (
                     <div>

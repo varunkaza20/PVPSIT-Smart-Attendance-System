@@ -328,7 +328,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
         {/* BOTTOM USER LOGOUT AREA */}
         <div className={`shrink-0 border-t border-pvpsit-border bg-slate-50 transition-all ${
-          isCollapsed ? 'p-2 flex flex-col items-center space-y-4 py-4' : 'p-4'
+          isCollapsed ? 'p-2 flex flex-col items-center py-4' : 'p-4'
         }`}>
           <div className="flex items-center w-full">
             <div 
@@ -345,23 +345,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             )}
           </div>
           
-          {isCollapsed ? (
-            <button
-              onClick={handleLogout}
-              title="Logout"
-              className="p-2 border border-slate-200 text-slate-600 bg-white hover:bg-slate-100 hover:text-pvpsit-danger hover:border-pvpsit-danger transition-colors rounded-lg flex items-center justify-center"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              onClick={handleLogout}
-              className="w-full flex items-center justify-center px-4 py-2 border border-slate-200 text-sm font-medium rounded-lg text-slate-700 bg-white hover:bg-slate-100 hover:text-pvpsit-danger hover:border-pvpsit-danger transition-colors"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              Logout
-            </button>
-          )}
         </div>
       </aside>
 
@@ -393,6 +376,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 {formattedDate} | {formattedTime}
               </span>
             </div>
+            <button
+              onClick={handleLogout}
+              title="Logout"
+              className="flex items-center justify-center gap-2 px-3 py-2 border border-slate-200 text-xs font-medium rounded-lg text-slate-700 bg-white hover:bg-slate-100 hover:text-pvpsit-danger hover:border-pvpsit-danger transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
           </div>
         </header>
 
