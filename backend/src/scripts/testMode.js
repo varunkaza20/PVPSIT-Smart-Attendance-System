@@ -3,6 +3,7 @@
  *
  *   npm run test-mode              set up (first time) and start the app on the TEST database
  *   npm run test-mode -- --fresh   throw the test data away and set it up again
+ *   npm run test-mode -- --fresh --ask   same, but scan other cards instead of the built-in ones
  *
  * The test database is your database name plus "-test". The real one is only read, to copy the
  * names that belong to the cards you scan. Build the frontend and backend first (npm run build).
@@ -60,7 +61,15 @@ const ask = async (question) => {
   return next.done ? '' : next.value.trim();
 };
 
+// The cards used for testing. 1 is a normal student, 2 a defaulter, 3 is in the other section, 4 is blocked.
+// To scan other cards instead, run: npm run test-mode -- --fresh --ask
+const DEFAULT_CARDS = ['23501A0569', '23501A0596', '23501A0595', '23501A0575'];
+
 const readCards = async () => {
+  if (!process.argv.includes('--ask')) {
+    console.log(`\nUsing the built-in test cards: ${DEFAULT_CARDS.join(', ')}`);
+    return DEFAULT_CARDS;
+  }
   console.log('\nScan your ID cards one by one, with this window selected.');
   console.log('If a scan does not move to a new line by itself, press Enter after it.');
   console.log('When all cards are in, press Enter on an empty line.\n');

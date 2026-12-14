@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { Sliders, Save, Info } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { TermPanel } from '../components/TermPanel';
+import { ScanModeControl } from '../components/ScanModeControl';
 
 export const Settings: React.FC = () => {
   const { user } = useAuth();
@@ -17,7 +18,10 @@ export const Settings: React.FC = () => {
     timezone: 'Asia/Kolkata',
     sessionTimeout: 50,
     enableScannerSound: false,
-    minClassesForDefaulter: 5
+    minClassesForDefaulter: 5,
+    defaultScanMode: 'BOTH' as 'BOTH' | 'CARD' | 'PHONE',
+    lockScanMode: false,
+    qrStampMinutes: 10
   });
 
   const savedSettings = useRef<any>(null);
@@ -29,7 +33,10 @@ export const Settings: React.FC = () => {
       timezone: data.timezone,
       sessionTimeout: data.sessionTimeout,
       enableScannerSound: data.enableScannerSound,
-      minClassesForDefaulter: data.minClassesForDefaulter ?? 5
+      minClassesForDefaulter: data.minClassesForDefaulter ?? 5,
+      defaultScanMode: data.defaultScanMode || 'BOTH',
+      lockScanMode: data.lockScanMode === true,
+      qrStampMinutes: data.qrStampMinutes ?? 10
     };
     savedSettings.current = values;
     setFormData(values);
@@ -84,8 +91,8 @@ export const Settings: React.FC = () => {
       {/* HEADER SECTION */}
       <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
         <div>
-          <h1 className="text-2xl font-bold text-pvpsit-blue">System Settings</h1>
-          <p className="text-xs text-slate-500 mt-1">Configure global application variables and thresholds.</p>
+          <h1 className="text-2xl font-bold text-pvpsit-blue">Settings</h1>
+          <p className="text-xs text-slate-500 mt-1">Rules for attendance, scanning and sounds.</p>
         </div>
       </div>
 
@@ -95,12 +102,12 @@ export const Settings: React.FC = () => {
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-pvpsit-border flex items-center bg-slate-50">
           <Sliders className="w-4 h-4 mr-2 text-pvpsit-blue" />
-          <h3 className="font-bold text-pvpsit-blue text-sm">ERP Global Parameters</h3>
+          <h3 className="font-bold text-pvpsit-blue text-sm">Attendance rules</h3>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
           <div>
-            <label className="block text-sm font-semibold text-pvpsit-dark mb-2">College Full Name</label>
+            <label className="block text-sm font-semibold text-pvpsit-dark mb-2">College name</label>
             <input
               type="text"
               required
@@ -112,7 +119,7 @@ export const Settings: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Short Acronym</label>
+              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Short name</label>
               <input
                 type="text"
                 required
@@ -122,7 +129,7 @@ export const Settings: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Local Timezone</label>
+              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Time zone</label>
               <input
                 type="text"
                 required
@@ -135,7 +142,7 @@ export const Settings: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-100 pt-6">
             <div>
-              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Defaulters Threshold (%)</label>
+              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Minimum attendance (%)</label>
               <input
                 type="number"
                 required
@@ -147,7 +154,7 @@ export const Settings: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Scanner Timeout (mins)</label>
+              <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Session length (minutes)</label>
               <input
                 type="number"
                 required
@@ -172,6 +179,40 @@ export const Settings: React.FC = () => {
             <p className="text-xs text-slate-400 mt-1">Counted per student, within the current semester.</p>
           </div>
 
+          <div className="border-t border-slate-100 pt-6 space-y-4" data-testid="phone-settings">
+            <div>
+              <h3 className="text-sm font-bold text-pvpsit-dark">How students scan</h3>
+              <p className="text-xs text-slate-400 mt-1">The starting choice for every new session.</p>
+            </div>
+            <ScanModeControl label="Default" value={formData.defaultScanMode} onChange={(m) => setFormData({ ...formData, defaultScanMode: m })} />
+            <div className="flex items-center">
+              <input
+                id="lockScanMode"
+                type="checkbox"
+                className="w-4 h-4 text-pvpsit-blue border-pvpsit-border rounded"
+                checked={formData.lockScanMode}
+                onChange={(e) => setFormData({ ...formData, lockScanMode: e.target.checked })}
+              />
+              <label htmlFor="lockScanMode" className="ml-2 text-sm font-semibold text-pvpsit-dark">
+                Faculty cannot change it
+              </label>
+            </div>
+            <div>
+              <label htmlFor="qrStampMinutes" className="block text-sm font-semibold text-pvpsit-dark mb-2">Phone code lifetime (minutes)</label>
+              <input
+                id="qrStampMinutes"
+                type="number"
+                required
+                min="1"
+                max="60"
+                className="w-full sm:w-40 px-4 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                value={formData.qrStampMinutes}
+                onChange={(e) => setFormData({ ...formData, qrStampMinutes: Number(e.target.value) })}
+              />
+              <p className="text-xs text-slate-400 mt-1">A screenshot sent to a friend stops working after this long. 10 is a good start.</p>
+            </div>
+          </div>
+
           <div className="flex items-center border-t border-slate-100 pt-6">
             <input
               id="enableScannerSound"
@@ -181,14 +222,14 @@ export const Settings: React.FC = () => {
               onChange={(e) => setFormData({ ...formData, enableScannerSound: e.target.checked })}
             />
             <label htmlFor="enableScannerSound" className="ml-2 text-sm font-semibold text-pvpsit-dark">
-              Enable Scanner Success sound beep
+              Play a beep on a successful scan
             </label>
           </div>
 
           <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg flex items-start space-x-2">
             <Info className="w-4 h-4 text-pvpsit-blue shrink-0 mt-0.5" />
             <p className="text-xs text-slate-500 font-medium">
-              Updating these values affects live defaulter report calculations instantly. Beeps require compatible barcode wedge hardware signals.
+              Changes apply straight away to the defaulter lists.
             </p>
           </div>
 

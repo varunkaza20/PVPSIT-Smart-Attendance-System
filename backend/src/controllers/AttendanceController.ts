@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../types';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { AttendanceSession } from '../models/AttendanceSession';
 import { assertSessionAccess } from '../utils/sessionAccess';
+import { changeScanMode } from '../utils/scanMode';
 
 export class AttendanceController {
   private attendanceService = new AttendanceService();
@@ -17,13 +18,14 @@ export class AttendanceController {
         throw err;
       }
 
-      const { year, semester, section, timetableId } = req.body;
+      const { year, semester, section, timetableId, scanMode } = req.body;
       const session = await this.attendanceService.startSession(
         facultyId,
         Number(year),
         Number(semester),
         section,
-        timetableId
+        timetableId,
+        scanMode
       );
 
       return res.status(201).json({
@@ -57,10 +59,20 @@ export class AttendanceController {
 
   processScan = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const { sessionId, rollNumber } = req.body;
+      const { sessionId, rollNumber, manual } = req.body;
       await assertSessionAccess(AttendanceSession, sessionId, req.user);
-      const result = await this.attendanceService.processScan(sessionId, rollNumber);
+      const result = await this.attendanceService.processScan(sessionId, rollNumber, manual === true);
       return res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  setScanMode = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      const { sessionId, scanMode } = req.body;
+      await assertSessionAccess(AttendanceSession, sessionId, req.user);
+      return res.status(200).json({ success: true, scanMode: await changeScanMode(AttendanceSession, sessionId, scanMode) });
     } catch (error) {
       next(error);
     }

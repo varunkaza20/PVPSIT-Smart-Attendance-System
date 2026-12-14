@@ -6,8 +6,8 @@ import { DefaultersReport } from '../components/reports/DefaultersReport';
 
 const TABS: { id: ReportTab; label: string }[] = [
   { id: 'defaulters', label: 'Defaulters' },
-  { id: 'subjects', label: 'Subjects' },
-  { id: 'custom', label: 'Custom' }
+  { id: 'subjects', label: 'By subject' },
+  { id: 'custom', label: 'By date range' }
 ];
 
 export const Reports: React.FC = () => {
@@ -16,8 +16,8 @@ export const Reports: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="border-b border-pvpsit-border pb-4">
-        <h1 className="text-2xl font-bold text-pvpsit-blue">Analytics Reports</h1>
-        <p className="text-xs text-slate-500 mt-1">Attendance reports for regular classes and custom sessions.</p>
+        <h1 className="text-2xl font-bold text-pvpsit-blue">Reports</h1>
+        <p className="text-xs text-slate-500 mt-1">See who is short on attendance, or look at one subject or a date range.</p>
       </div>
 
       <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1" role="tablist">

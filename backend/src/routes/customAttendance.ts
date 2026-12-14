@@ -17,6 +17,9 @@ router.get('/active', controller.getActiveSession);
 // Scan student roll number
 router.post('/scan', validateFields(['sessionId', 'rollNumber']), controller.processScan);
 
+// Change which scans the running session accepts (ID card, phone or both)
+router.post('/scan-mode', authorizeFaculty, validateFields(['sessionId', 'scanMode']), controller.setScanMode);
+
 // End custom session
 router.post('/end', authorizeFaculty, validateFields(['sessionId']), controller.endSession);
 

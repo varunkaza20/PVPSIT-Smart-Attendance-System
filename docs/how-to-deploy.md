@@ -189,7 +189,7 @@ Sign in after Part 7 and set up in this order:
 1. **Settings > Academic Term**: choose the current year and semester, press **Check**, then confirm.
 2. **Subject Management**: add subjects.
 3. **Faculty Management**: add real faculty, correct the admin's name, and remove the sample `FAC001`.
-4. **Student Management > Spreadsheet Import**: upload each year's Excel file. Columns: `Section`, `Roll_Number`, `Name`.
+4. **Students > Upload spreadsheet**: upload each year's Excel file. Columns: `Section`, `Roll_Number`, `Name`.
 5. **Timetable Management**: add the weekly classes.
 
 There is no screen yet for adding laboratory rooms. Lab classes can be added without a room. If you need room names, use Option A.
@@ -382,3 +382,15 @@ Look at the log first:
 - [ ] Starts again by itself after a server restart
 - [ ] A backup file has been created, and you have tried restoring it on a spare computer
 - [ ] Asked IT about `https`
+
+
+## Optional: https for student phones
+
+Student phones can only use the phone QR on an https page. Ask the college IT team for a certificate and key file for the server name, then add to `backend/.env`:
+
+```
+HTTPS_KEY_FILE=path to the key file
+HTTPS_CERT_FILE=path to the certificate file
+```
+
+Restart the app and use `https://` addresses. Leave both empty to keep plain http (ID cards still work). Faculty and ID cards do not need this.

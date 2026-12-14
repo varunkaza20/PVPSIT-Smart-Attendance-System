@@ -15,6 +15,7 @@ import { withLock, withSessionLock } from '../utils/keyedLock';
 import { badRequest, escapeRegex, readRollNumber, textParams } from '../utils/input';
 import { readListOptions } from '../utils/listOptions';
 import { readReviewDecisions, reopenSession } from '../utils/sessionReview';
+import { modeForNewSession, phoneRequiredError, readScanInput } from '../utils/scanMode';
 
 export class AttendanceService {
   private blockList = new BlockListService();
@@ -42,8 +43,8 @@ export class AttendanceService {
   }
 
   /** One start at a time: stops double clicks making two sessions, and two sessions sharing a code. */
-  startSession(facultyId: string, year: number, semester: number, section: string, timetableId: string): Promise<IAttendanceSession> {
-    return withLock('start:regular', () => this.createSession(facultyId, year, semester, section, timetableId));
+  startSession(facultyId: string, year: number, semester: number, section: string, timetableId: string, scanMode?: unknown): Promise<IAttendanceSession> {
+    return withLock('start:regular', () => this.createSession(facultyId, year, semester, section, timetableId, scanMode));
   }
 
   private async createSession(
@@ -51,7 +52,8 @@ export class AttendanceService {
     year: number,
     semester: number,
     section: string,
-    timetableId: string
+    timetableId: string,
+    scanMode?: unknown
   ): Promise<IAttendanceSession> {
     // Check if faculty already has an active session
     const activeSession = await this.attendanceRepo.findActiveByFaculty(facultyId);
@@ -132,6 +134,7 @@ export class AttendanceService {
       totalStudents: students.length,
       startTime: new Date(),
       sessionStatus: 'ACTIVE',
+      scanMode: await modeForNewSession(scanMode),
       attendance: attendanceRecords
     });
 
@@ -178,12 +181,12 @@ export class AttendanceService {
     return { classes, present, percentage: Math.round((present / classes) * 1000) / 10 };
   }
 
-  async processScan(sessionId: string, rollNumber: unknown): Promise<any> {
-    const roll = readRollNumber(rollNumber);
-    return withSessionLock(sessionId, () => this.recordScan(sessionId, roll));
+  /** `input` is a roll number (ID card or typed) or a phone code. `manual` is the faculty confirming a student by hand. */
+  async processScan(sessionId: string, input: unknown, manual = false): Promise<any> {
+    return withSessionLock(sessionId, () => this.recordScan(sessionId, input, manual));
   }
 
-  private async recordScan(sessionId: string, rollNumber: string): Promise<any> {
+  private async recordScan(sessionId: string, input: unknown, manual: boolean): Promise<any> {
     const session = await AttendanceSession.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Attendance session not found.');
@@ -196,6 +199,9 @@ export class AttendanceService {
       err.statusCode = 400;
       throw err;
     }
+
+    // A phone code is checked here: it must be genuine, recent and unused, and the session must accept phones
+    const { rollNumber, method, phoneRequired } = await readScanInput(input, session.scanMode, manual);
 
     // Block list: these roll numbers can never scan, whatever the session roster says
     try {
@@ -250,6 +256,9 @@ export class AttendanceService {
       throw err;
     }
 
+    // A phone-only session does not take a card unless the faculty confirms the student by hand
+    if (phoneRequired) throw phoneRequiredError(studentRecord.rollNumber, studentRecord.studentName);
+
     // 5-second cooldown check to prevent accidental double-scanning
     const lastScan = studentRecord.scans[studentRecord.scans.length - 1];
     if (lastScan) {
@@ -270,19 +279,19 @@ export class AttendanceService {
       // Transition: ABSENT -> PRESENT (first scan = IN)
       newStatus = 'PRESENT';
       studentRecord.status = 'PRESENT';
-      studentRecord.scans.push({ action: 'IN', timestamp });
+      studentRecord.scans.push({ action: 'IN', timestamp, method });
       logMessage = 'Entered class';
     } else if (oldStatus === 'PRESENT') {
       // Transition: PRESENT -> AWAY (OUT scan)
       newStatus = 'AWAY';
       studentRecord.status = 'AWAY';
-      studentRecord.scans.push({ action: 'OUT', timestamp });
+      studentRecord.scans.push({ action: 'OUT', timestamp, method });
       logMessage = 'Left class';
     } else if (oldStatus === 'AWAY') {
       // Transition: AWAY -> PRESENT (IN scan)
       newStatus = 'PRESENT';
       studentRecord.status = 'PRESENT';
-      studentRecord.scans.push({ action: 'IN', timestamp });
+      studentRecord.scans.push({ action: 'IN', timestamp, method });
 
       // Calculate away duration
       const scansCount = studentRecord.scans.length;
@@ -322,7 +331,8 @@ export class AttendanceService {
       timestamp,
       rollNumber: studentRecord.rollNumber,
       studentName: studentRecord.studentName,
-      logMessage
+      logMessage,
+      method
     });
 
     return {

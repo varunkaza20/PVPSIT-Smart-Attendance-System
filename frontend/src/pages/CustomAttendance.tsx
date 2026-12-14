@@ -8,6 +8,9 @@ import { ScannerInput } from '../components/ScannerInput';
 import { HeaderActions } from '../components/HeaderActions';
 import { playErrorBeep, preloadErrorBeep } from '../utils/errorBeep';
 import { ScanBlockedPopup, BlockedScanInfo } from '../components/ScanBlockedPopup';
+import { ScanModeControl, ScanMode } from '../components/ScanModeControl';
+import { ManualEntryDialog, ManualEntryInfo } from '../components/ManualEntryDialog';
+import { useScanSettings } from '../hooks/useScanSettings';
 import { useLabelFilter, countStatuses } from '../hooks/useLabelFilter';
 import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
@@ -34,6 +37,7 @@ interface IActiveCustomSession {
   venue: string;
   startTime: string;
   totalStudents: number;
+  scanMode?: ScanMode;
   attendance: any[];
 }
 
@@ -52,14 +56,15 @@ const buildMovementHistory = (students: any[]): any[] => {
         logMessage = `Returned (Away duration: ${Math.round((t - lastOut) / 60000)} min)`;
         lastOut = null;
       }
-      entries.push({ timestamp: new Date(sc.timestamp).toISOString(), rollNumber: st.rollNumber, studentName: st.studentName, logMessage });
+      entries.push({ timestamp: new Date(sc.timestamp).toISOString(), rollNumber: st.rollNumber, studentName: st.studentName, logMessage, method: sc.method || 'CARD' });
     });
   });
   return entries.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 };
 
-export const CustomAttendance: React.FC = () => {
+export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => void }> = ({ onActiveChange }) => {
   const [session, setSession] = useState<IActiveCustomSession | null>(null);
+  useEffect(() => onActiveChange?.(!!session), [!!session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Setup form states
   const [sessionTitle, setSessionTitle] = useState('');
@@ -74,7 +79,9 @@ export const CustomAttendance: React.FC = () => {
     if (term) setAcademicYear(term.academicYear);
   }, [term]);
   const [section, setSection] = useState('');
-  const [rosterSource, setRosterSource] = useState<'excel' | 'manual'>('excel');
+  const [classYear, setClassYear] = useState('2');
+  const [classSection, setClassSection] = useState('S1');
+  const [rosterSource, setRosterSource] = useState<'class' | 'excel' | 'manual'>('class');
   const [studentRoster, setStudentRoster] = useState<IStudentRoster[]>([]);
 
   // Manual entry states
@@ -86,6 +93,20 @@ export const CustomAttendance: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [movementLog, setMovementLog] = useState<any[]>([]);
   const [blockedPopup, setBlockedPopup] = useState<BlockedScanInfo | null>(null);
+  const [manualAsk, setManualAsk] = useState<ManualEntryInfo | null>(null);
+  const scanSettings = useScanSettings();
+  const [chosenMode, setChosenMode] = useState<ScanMode | null>(null);
+  const startMode: ScanMode = scanSettings.lockScanMode ? scanSettings.defaultScanMode : chosenMode ?? scanSettings.defaultScanMode;
+
+  const changeScanMode = async (mode: ScanMode) => {
+    if (!session) return;
+    try {
+      await axios.post('/api/custom-attendance/scan-mode', { sessionId: session._id, scanMode: mode });
+      setSession((prev) => prev && { ...prev, scanMode: mode });
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Could not change the scan type.');
+    }
+  };
 
   // Flash highlight state
   const [highlightRoll, setHighlightRoll] = useState<string | null>(null);
@@ -173,6 +194,7 @@ export const CustomAttendance: React.FC = () => {
     // Another window may end, resume, close or delete this session
     socket.on('sessionEnding', () => requestEndSession(session._id));
     socket.on('sessionReopened', () => setShowReviewModal(false));
+    socket.on('scanModeChanged', (d: { scanMode: ScanMode }) => setSession((prev) => prev && { ...prev, scanMode: d.scanMode }));
 
     const leave = () => {
       setShowReviewModal(false);
@@ -246,6 +268,18 @@ export const CustomAttendance: React.FC = () => {
     reader.readAsArrayBuffer(file);
   };
 
+  const loadClass = async () => {
+    try {
+      const res = await axios.get('/api/faculty/class-roster', { params: { year: classYear, section: classSection } });
+      const list: IStudentRoster[] = res.data.data || [];
+      setStudentRoster(list);
+      if (list.length === 0) toast.error('No students found in that class.');
+      else toast.success(`Added ${list.length} students.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not load that class.');
+    }
+  };
+
   const handleAddManual = () => {
     if (!manualRoll || !manualName) {
       toast.error('Please enter both roll number and name.');
@@ -283,7 +317,8 @@ export const CustomAttendance: React.FC = () => {
         academicYear,
         year: year ? Number(year) : undefined,
         semester: semester ? Number(semester) : undefined,
-        section: section || undefined
+        section: section || undefined,
+        scanMode: startMode
       });
       if (res.data.success) {
         toast.success('Custom session active!');
@@ -298,12 +333,13 @@ export const CustomAttendance: React.FC = () => {
     }
   };
 
-  const handleBarcodeProcess = async (barcode: string) => {
+  const handleBarcodeProcess = async (barcode: string, manual = false) => {
     if (!session) return;
     try {
       const res = await axios.post('/api/custom-attendance/scan', {
         sessionId: session._id,
-        rollNumber: barcode
+        rollNumber: barcode,
+        ...(manual ? { manual: true } : {})
       });
       // Show the result straight from the reply, in case the live connection is down
       const saved = res.data.student;
@@ -322,6 +358,17 @@ export const CustomAttendance: React.FC = () => {
       if (!err.response || err.response.status >= 500) {
         playErrorBeep();
         toast.error(`${barcode} was NOT recorded. Check the connection and scan again.`, { duration: 8000 });
+        return;
+      }
+      if (err.response?.status === 403 && data?.reason === 'PHONE_REQUIRED') {
+        playErrorBeep();
+        setManualAsk({ rollNumber: data.details?.rollNumber || barcode, studentName: data.details?.studentName });
+        return;
+      }
+      if (typeof data?.reason === 'string' && data.reason.startsWith('QR_')) {
+        // A phone code that is old, copied or from an unknown phone
+        playErrorBeep();
+        toast.error(data.message, { duration: 6000 });
         return;
       }
       if (err.response?.status === 403 && data?.reason === 'BLOCKLIST') {
@@ -420,14 +467,14 @@ export const CustomAttendance: React.FC = () => {
         // --- STAGE 1: SETUP PANEL ---
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4">
-            <h3 className="font-bold text-pvpsit-blue text-sm">Custom Attendance Details</h3>
+            <h3 className="font-bold text-pvpsit-blue text-sm">About the event</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Session Event Title *</label>
+                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Event name *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. SDP Bootcamp, Hackathon, Guest Lecture"
+                  placeholder="e.g. Guest lecture, Hackathon"
                   className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                   value={sessionTitle}
                   onChange={(e) => setSessionTitle(e.target.value)}
@@ -436,17 +483,18 @@ export const CustomAttendance: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Venue Location *</label>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Where *</label>
                   <input
                     type="text"
                     required
+                    placeholder="e.g. Seminar hall"
                     className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                     value={venue}
                     onChange={(e) => setVenue(e.target.value)}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Event Date</label>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Date</label>
                   <input
                     type="date"
                     className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
@@ -456,116 +504,64 @@ export const CustomAttendance: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
-                  <select
-                    className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none"
-                    value={academicYear}
-                    onChange={(e) => setAcademicYear(e.target.value)}
-                  >
-                    {getAcademicYearOptions().map((ay) => (
-                      <option key={ay} value={ay}>{ay}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Target Year (Opt)</label>
-                  <select
-                    className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none"
-                    value={year}
-                    onChange={(e) => setYear(e.target.value)}
-                  >
-                    <option value="">All Years</option>
-                    <option value="2">2nd Year</option>
-                    <option value="3">3rd Year</option>
-                    <option value="4">4th Year</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Semester (Opt)</label>
-                  <select
-                    className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none"
-                    value={semester}
-                    onChange={(e) => setSemester(e.target.value)}
-                  >
-                    <option value="">All Semesters</option>
-                    <option value="1">1st Sem</option>
-                    <option value="2">2nd Sem</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section (Opt)</label>
-                  <select
-                    className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none"
-                    value={section}
-                    onChange={(e) => setSection(e.target.value)}
-                  >
-                    <option value="">All Sections</option>
-                    <option value="S1">S1</option>
-                    <option value="S2">S2</option>
-                    <option value="S3">S3</option>
-                    <option value="S4">S4</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Short Description</label>
-                <textarea
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none h-16"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-              </div>
-
               <div className="border-t border-slate-100 pt-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-pvpsit-dark">Configure Student Roster</span>
-                  <div className="space-x-2">
+                <div className="text-xs font-semibold text-pvpsit-dark">Who is it for?</div>
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Who is it for">
+                  {([['class', 'A whole class'], ['excel', 'From a spreadsheet'], ['manual', 'Type them in']] as const).map(([key, label]) => (
                     <button
+                      key={key}
                       type="button"
-                      onClick={() => { setRosterSource('excel'); setStudentRoster([]); }}
+                      role="tab"
+                      aria-selected={rosterSource === key}
+                      onClick={() => { setRosterSource(key); setStudentRoster([]); }}
                       className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
-                        rosterSource === 'excel' ? 'bg-pvpsit-blue text-white' : 'bg-slate-100 text-slate-600'
+                        rosterSource === key ? 'bg-pvpsit-blue text-white' : 'bg-slate-100 text-slate-600'
                       }`}
                     >
-                      Import Spreadsheet
+                      {label}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => { setRosterSource('manual'); setStudentRoster([]); }}
-                      className={`px-3 py-1.5 rounded text-xs font-bold transition-all ${
-                        rosterSource === 'manual' ? 'bg-pvpsit-blue text-white' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      Manual Entry
+                  ))}
+                </div>
+
+                {rosterSource === 'class' ? (
+                  <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <select aria-label="Year" value={classYear} onChange={(e) => setClassYear(e.target.value)} className="px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold">
+                        <option value="2">2nd Year</option>
+                        <option value="3">3rd Year</option>
+                        <option value="4">4th Year</option>
+                      </select>
+                      <select aria-label="Section" value={classSection} onChange={(e) => setClassSection(e.target.value)} className="px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold">
+                        {['S1', 'S2', 'S3', 'S4'].map((sec) => <option key={sec} value={sec}>Section {sec.slice(1)}</option>)}
+                      </select>
+                    </div>
+                    <button type="button" onClick={loadClass} className="flex items-center px-4 py-2 bg-pvpsit-blue text-white rounded text-xs font-semibold">
+                      <Plus className="w-3.5 h-3.5 mr-1" /> Add this class
                     </button>
                   </div>
-                </div>
-
-                {rosterSource === 'excel' ? (
-                  <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg flex items-center justify-between">
+                ) : rosterSource === 'excel' ? (
+                  <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-1">
                     <input
                       type="file"
                       accept=".xlsx, .xls"
                       onChange={handleExcelImport}
                       className="w-full min-w-0 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-slate-200 file:text-slate-700 cursor-pointer"
                     />
+                    <p className="text-[11px] text-slate-400">The sheet needs a Roll Number column and a Name column.</p>
                   </div>
                 ) : (
                   <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
                         type="text"
-                        placeholder="Roll Number (e.g. 23501A0501)"
+                        placeholder="Roll number (e.g. 23501A0501)"
                         className="px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-white uppercase"
                         value={manualRoll}
                         onChange={(e) => setManualRoll(e.target.value)}
                       />
                       <input
                         type="text"
-                        placeholder="Full Name"
+                        placeholder="Full name"
                         className="px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-white"
                         value={manualName}
                         onChange={(e) => setManualName(e.target.value)}
@@ -576,11 +572,56 @@ export const CustomAttendance: React.FC = () => {
                       onClick={handleAddManual}
                       className="flex items-center px-4 py-2 bg-pvpsit-blue text-white rounded text-xs font-semibold"
                     >
-                      <Plus className="w-3.5 h-3.5 mr-1" /> Add Row
+                      <Plus className="w-3.5 h-3.5 mr-1" /> Add student
                     </button>
                   </div>
                 )}
               </div>
+
+              <details className="group" data-testid="event-more-options">
+                <summary className="cursor-pointer select-none text-xs font-bold text-pvpsit-blue">More options</summary>
+                <div className="mt-3 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic year</label>
+                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)}>
+                        {getAcademicYearOptions().map((ay) => (<option key={ay} value={ay}>{ay}</option>))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Year</label>
+                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={year} onChange={(e) => setYear(e.target.value)}>
+                        <option value="">Any</option>
+                        <option value="2">2nd Year</option>
+                        <option value="3">3rd Year</option>
+                        <option value="4">4th Year</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Semester</label>
+                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={semester} onChange={(e) => setSemester(e.target.value)}>
+                        <option value="">Any</option>
+                        <option value="1">1st Sem</option>
+                        <option value="2">2nd Sem</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section</label>
+                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={section} onChange={(e) => setSection(e.target.value)}>
+                        <option value="">Any</option>
+                        <option value="S1">S1</option>
+                        <option value="S2">S2</option>
+                        <option value="S3">S3</option>
+                        <option value="S4">S4</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Note</label>
+                    <textarea className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none h-16" value={description} onChange={(e) => setDescription(e.target.value)} />
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -588,12 +629,12 @@ export const CustomAttendance: React.FC = () => {
           <div className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 flex flex-col justify-between overflow-hidden max-h-[400px]">
             <h3 className="font-bold text-pvpsit-blue text-sm mb-2 flex items-center">
               <Clipboard className="w-4 h-4 mr-1.5" />
-              Roster Preview ({studentRoster.length})
+              Students ({studentRoster.length})
             </h3>
             
             <div className="flex-1 overflow-auto border border-slate-100 rounded-lg">
               {studentRoster.length === 0 ? (
-                <div className="text-center text-xs text-slate-400 mt-12">Roster is currently empty.</div>
+                <div className="text-center text-xs text-slate-400 mt-12">Nobody added yet.</div>
               ) : (
                 <table className="w-full text-left border-collapse text-[10px]">
                   <tbody className="divide-y divide-slate-100">
@@ -613,12 +654,16 @@ export const CustomAttendance: React.FC = () => {
               )}
             </div>
 
+            <div className="mt-4">
+              <ScanModeControl value={startMode} onChange={setChosenMode} locked={scanSettings.lockScanMode} />
+            </div>
+
             <button
               onClick={handleStartSession}
               disabled={starting || studentRoster.length === 0 || !sessionTitle.trim()}
               className="w-full mt-4 py-2.5 bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:bg-blue-300"
             >
-              Start Custom Session
+              START EVENT ATTENDANCE
             </button>
           </div>
         </div>
@@ -637,10 +682,13 @@ export const CustomAttendance: React.FC = () => {
             </div>
 
             {/* Active Scanner Text Box */}
-            <ScannerInput
-              onScan={handleBarcodeProcess}
-              enabled={!!session && !showReviewModal}
-            />
+            <div className="flex flex-col items-start gap-2">
+              <ScannerInput
+                onScan={(code) => handleBarcodeProcess(code)}
+                enabled={!!session && !showReviewModal}
+              />
+              <ScanModeControl value={session.scanMode || 'BOTH'} onChange={changeScanMode} locked={scanSettings.lockScanMode} label="Accepting" />
+            </div>
 
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
               <div className="flex items-center space-x-3 bg-slate-50 px-4 py-2 border border-pvpsit-border rounded-lg">
@@ -773,6 +821,15 @@ export const CustomAttendance: React.FC = () => {
       )}
 
       <ScanBlockedPopup info={blockedPopup} onClose={() => setBlockedPopup(null)} />
+      <ManualEntryDialog
+        info={manualAsk}
+        onClose={() => setManualAsk(null)}
+        onConfirm={() => {
+          const roll = manualAsk?.rollNumber;
+          setManualAsk(null);
+          if (roll) handleBarcodeProcess(roll, true);
+        }}
+      />
 
       {/* AWAY REVIEW DIALOG MODAL */}
       {showReviewModal && (

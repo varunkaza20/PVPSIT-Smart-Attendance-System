@@ -10,6 +10,7 @@ export interface ICustomAttendanceSession extends Document {
   eventDate: Date;
   totalStudents: number;
   sessionStatus: 'ACTIVE' | 'ENDING' | 'COMPLETED';
+  scanMode: 'BOTH' | 'CARD' | 'PHONE';
   startTime: Date;
   endTime?: Date;
   academicYear?: string;
@@ -33,7 +34,8 @@ export interface ICustomAttendanceSession extends Document {
 
 const ScanSchema = new Schema<IScan>({
   action: { type: String, enum: ['IN', 'OUT'], required: true },
-  timestamp: { type: Date, required: true, default: Date.now }
+  timestamp: { type: Date, required: true, default: Date.now },
+  method: { type: String, enum: ['CARD', 'PHONE', 'MANUAL'] }
 }, { _id: false });
 
 const CustomAttendanceRecordSchema = new Schema<IAttendanceRecord>({
@@ -61,6 +63,7 @@ const CustomAttendanceSessionSchema = new Schema<ICustomAttendanceSession>(
       enum: ['ACTIVE', 'ENDING', 'COMPLETED'],
       default: 'ACTIVE'
     },
+    scanMode: { type: String, enum: ['BOTH', 'CARD', 'PHONE'], default: 'BOTH' },
     startTime: { type: Date, required: true },
     endTime: { type: Date },
     academicYear: { type: String },

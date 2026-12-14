@@ -167,4 +167,4 @@ Open **http://localhost:5000**. After changing any code, build again and restart
 | `ERESOLVE` while installing the frontend | Use `npm install --legacy-peer-deps`. |
 | `JWT_SECRET is missing or weak` | Put the long random text in `backend\.env`. |
 | Everyone is signed out after each restart | Same fix as above. |
-| No classes under "Regular Attendance" | The timetable has no class for you today in the current term. |
+| No classes under "Take Attendance > A class" | The timetable has no class for you today in the current term. |

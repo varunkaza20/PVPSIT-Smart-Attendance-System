@@ -1,6 +1,8 @@
 import { SettingsRepository } from '../repositories/SettingsRepository';
 import { ISettings } from '../models/Settings';
-import { readNumber, readText } from '../utils/input';
+import { badRequest, readNumber, readText } from '../utils/input';
+import { isScanMode } from '../utils/scanMode';
+import { phoneQr } from './PhoneQrService';
 
 /** The term fields are deliberately absent: they only change through TermService. */
 const EDITABLE = [
@@ -10,7 +12,10 @@ const EDITABLE = [
   'timezone',
   'sessionTimeout',
   'enableScannerSound',
-  'minClassesForDefaulter'
+  'minClassesForDefaulter',
+  'defaultScanMode',
+  'lockScanMode',
+  'qrStampMinutes'
 ] as const;
 
 export class SettingsService {
@@ -28,7 +33,8 @@ export class SettingsService {
     const numbers = [
       ['minClassesForDefaulter', 'Minimum classes', 0, 100],
       ['attendanceThreshold', 'Attendance threshold', 0, 100],
-      ['sessionTimeout', 'Session timeout', 1, 1440]
+      ['sessionTimeout', 'Session timeout', 1, 1440],
+      ['qrStampMinutes', 'Phone code lifetime (minutes)', 1, 60]
     ] as const;
     for (const [key, name, min, max] of numbers) {
       if (data[key] !== undefined) data[key] = readNumber(data[key], name, min, max);
@@ -36,6 +42,10 @@ export class SettingsService {
     for (const [key, name] of [['collegeName', 'College name'], ['collegeShortName', 'College short name'], ['timezone', 'Timezone']] as const) {
       if (data[key] !== undefined) data[key] = readText(data[key], name);
     }
-    return this.settingsRepo.updateSettings(data as Partial<ISettings>);
+    if (data.defaultScanMode !== undefined && !isScanMode(data.defaultScanMode)) throw badRequest('Choose ID card, phone or both.');
+    if (data.lockScanMode !== undefined) data.lockScanMode = data.lockScanMode === true;
+    const saved = await this.settingsRepo.updateSettings(data as Partial<ISettings>);
+    if (data.qrStampMinutes !== undefined) phoneQr.setMinutes(saved.qrStampMinutes);
+    return saved;
   }
 }

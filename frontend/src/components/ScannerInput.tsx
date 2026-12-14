@@ -130,10 +130,13 @@ export const ScannerInput: React.FC<ScannerInputProps> = ({
   }, [enabled]);
 
   const processBarcode = (barcode: string) => {
-    const trimmed = barcode.trim().toUpperCase();
+    const text = barcode.trim();
+    // A phone's code is case sensitive; roll numbers are not
+    const isPhone = text.startsWith('PVQ1.');
+    const trimmed = isPhone ? text : text.toUpperCase();
     if (trimmed.length >= 3) {
       onScan(trimmed);
-      setLastScanned(trimmed);
+      setLastScanned(isPhone ? 'Phone QR' : trimmed);
       setTimeout(() => setLastScanned(null), 3000);
     }
     setValue('');

@@ -1,5 +1,8 @@
 # Phone QR Attendance
 
+> **Status: built.** Section 16 at the end says how it works in the app and which choices were made. Sections 1 to 15 are the original design.
+
+
 **Status:** Planned, not built yet.
 
 ## 1. The problem
@@ -197,3 +200,48 @@ The stamp is sent over Socket.IO, so it does not count against the API request l
 
 - Do custom sessions (workshops, training) use phone QR, or stay with cards? This plan covers regular classes first.
 - Who can reset a phone: any faculty member, or only the admin?
+
+
+## 16. How it works in the app (as built)
+
+### Who does what
+- **Landing page** (`/`): "For Faculty" goes to the login, "For Students" goes to `/student`.
+- **Student** opens `/student` on their phone, types their roll number, taps Register. The phone makes its key and waits.
+- **Faculty** open **Student Phones** in the menu, check the student in front of them, and press **Approve**. The student's phone switches to the QR by itself.
+- **Reset**: any faculty member or admin can press Reset on an approved phone. The student can then register a new phone. Reject does the same for a request that is still waiting.
+
+### Scan types for a session
+Each session accepts one of three things. Faculty choose when starting (regular and custom sessions) and can change it live on the scan screen.
+
+| Type | Accepts | A refused scan |
+|---|---|---|
+| ID card | ID cards and typed roll numbers | A phone code is refused |
+| Card or phone (starting choice) | Both | None |
+| Phone only | Phone codes | A card asks the faculty "Mark present by hand?" |
+
+Marking by hand is one click, and is saved as a **manual** entry (the raw scan log shows how each scan was made: card, phone or manual).
+The admin sets the starting choice in **Settings** and can tick "Faculty cannot change it", which fixes the choice for everyone.
+
+### How "Away" works with phones
+Nothing changes. The first scan of a student is IN, the next is OUT (Away), the next is IN again, with the 5 second wait between scans. A phone makes a new code every 5 seconds, so scanning twice to leave and return just works. Away minutes are added up on return. When the session ends, students still Away go to the review list. Defaulters and the block list are checked for phones exactly as for cards.
+
+### Code lifetime
+Admin Settings > "Phone code lifetime (minutes)", 1 to 60, default 10. The previous stamp is still accepted for 30 more seconds.
+
+### Phones need a secure page
+A phone only makes its key on an `https` page (or `localhost`). If the page is opened over plain `http` from another computer, the student page says so. To serve https, put a certificate and key in `backend/.env`:
+
+```
+HTTPS_KEY_FILE=C:\certs\server.key
+HTTPS_CERT_FILE=C:\certs\server.crt
+```
+
+Restart the server and open `https://<server address>:5000`. A certificate from the college IT team is best. A self-signed one works, but each phone must accept the warning once.
+
+### Choices taken where the design left a question open
+- Starting scan type: **Card or phone**, admin can change it and lock it.
+- Faculty can change the type during a session unless it is locked.
+- Marking by hand needs one confirmation click, no typed reason.
+- Faculty and admin can both reset or reject phones.
+- Custom sessions support the three types too.
+- The server remembers used codes in memory only; a restart forgets them, which is safe because codes expire.

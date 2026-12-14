@@ -28,7 +28,7 @@ export const Login: React.FC = () => {
       if (user.role === 'ADMIN') {
         navigate('/admin/faculty');
       } else {
-        navigate('/regular-attendance');
+        navigate('/take-attendance');
       }
     } catch (err: any) {
       const errMsg = err.response?.data?.message || 'Invalid Employee ID or Password.';

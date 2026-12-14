@@ -7,12 +7,14 @@ import { DashboardLayout } from './layouts/DashboardLayout';
 
 // Pages
 import { Login } from './pages/Login';
-import { RegularAttendance } from './pages/RegularAttendance';
-import { CustomAttendance } from './pages/CustomAttendance';
 import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
 import { Dashboard } from './pages/Dashboard';
 import { ViewAttendance } from './pages/ViewAttendance';
+import { Phones } from './pages/Phones';
+import { TakeAttendance } from './pages/TakeAttendance';
+import { Landing } from './pages/Landing';
+import { StudentPhone } from './pages/StudentPhone';
 
 // Admin CRUD Pages
 import { FacultyManagement } from './pages/admin/FacultyManagement';
@@ -57,7 +59,7 @@ const RootRedirect: React.FC = () => {
   if (loading) return null;
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Landing />;
   }
 
   return <Navigate to="/dashboard" replace />;
@@ -71,6 +73,9 @@ const App: React.FC = () => {
         <Routes>
           {/* Public Login */}
           <Route path="/login" element={<Login />} />
+
+          {/* Students open this on their own phone, no sign in */}
+          <Route path="/student" element={<StudentPhone />} />
 
           {/* Root Redirect */}
           <Route path="/" element={<RootRedirect />} />
@@ -94,21 +99,24 @@ const App: React.FC = () => {
           />
 
           <Route
-            path="/regular-attendance"
+            path="/phones"
             element={
               <PrivateRoute allowedRoles={['ADMIN', 'FACULTY']}>
-                <RegularAttendance />
+                <Phones />
               </PrivateRoute>
             }
           />
           <Route
-            path="/custom-attendance"
+            path="/take-attendance"
             element={
               <PrivateRoute allowedRoles={['ADMIN', 'FACULTY']}>
-                <CustomAttendance />
+                <TakeAttendance />
               </PrivateRoute>
             }
           />
+          {/* Older addresses and bookmarks still work */}
+          <Route path="/regular-attendance" element={<Navigate to="/take-attendance?type=class" replace />} />
+          <Route path="/custom-attendance" element={<Navigate to="/take-attendance?type=event" replace />} />
 
           {/* Shared Pages */}
           <Route

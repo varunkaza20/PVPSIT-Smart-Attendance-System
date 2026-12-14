@@ -1,5 +1,7 @@
 import express from 'express';
 import { createServer } from 'http';
+import { createServer as createSecureServer } from 'https';
+import fs from 'fs';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -24,6 +26,9 @@ import reportRoutes from './routes/reports';
 import settingsRoutes from './routes/settings';
 import labelRoutes from './routes/labels';
 import facultyRoutes from './routes/faculty';
+import studentRoutes from './routes/student';
+import { phoneQr } from './services/PhoneQrService';
+import { SettingsRepository } from './repositories/SettingsRepository';
 
 // Controllers (for explicit export path mapping)
 import { ReportController } from './controllers/ReportController';
@@ -32,7 +37,13 @@ import { AttendanceService } from './services/AttendanceService';
 import { TermService } from './services/TermService';
 
 const app = express();
-const httpServer = createServer(app);
+// Phones can only create their keys on a secure (https) page. Set both files in backend/.env to serve https.
+const keyFile = process.env.HTTPS_KEY_FILE;
+const certFile = process.env.HTTPS_CERT_FILE;
+const useHttps = !!(keyFile && certFile);
+const httpServer = useHttps
+  ? createSecureServer({ key: fs.readFileSync(keyFile as string), cert: fs.readFileSync(certFile as string) }, app)
+  : createServer(app);
 const PORT = process.env.PORT || 5000;
 
 // Fail fast on missing/weak secrets before anything starts
@@ -71,6 +82,7 @@ const userOf = (authorization?: string): string | null => {
 const tooMany = (message: string) => ({ success: false, message });
 app.use('/api/', rateLimit({
   windowMs: 15 * 60 * 1000,
+  skip: (req) => req.path.startsWith('/student/'), // students' phones have limits of their own
   max: (req) => (userOf(req.headers.authorization) ? 5000 : 1000),
   keyGenerator: (req) => userOf(req.headers.authorization) || req.ip || 'unknown',
   standardHeaders: true,
@@ -96,6 +108,7 @@ app.use('/api/custom-attendance', customAttendanceRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/faculty', facultyRoutes);
+app.use('/api/student', studentRoutes);
 app.use('/api/labels', labelRoutes);
 
 // Spec requirement: Map direct /api/export/excel and /api/export/pdf
@@ -127,13 +140,18 @@ initSocket(httpServer);
 httpServer.listen(PORT, () => {
   console.log(`===============================================`);
   console.log(`PVPSIT Smart Attendance System Backend Running`);
-  console.log(`Port: ${PORT}`);
+  console.log(`Port: ${PORT}${useHttps ? ' (https)' : ''}`);
   console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`===============================================`);
 });
 
 // One request's unexpected failure must not stop the server for everyone in class
 process.on('unhandledRejection', (reason) => console.error('[unhandled]', reason));
+
+// Phone codes: the stamp changes on a timer, so a screenshot stops working after a while
+new SettingsRepository().getSettings()
+  .then((settings) => phoneQr.start(settings.qrStampMinutes))
+  .catch(() => phoneQr.start());
 
 // Start background auto-end checker (runs every 30 seconds)
 const attendanceService = new AttendanceService();

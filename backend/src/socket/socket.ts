@@ -4,6 +4,7 @@ import { corsOrigin } from '../config/env';
 import { resolveToken } from '../middlewares/authMiddleware';
 import { AttendanceSession } from '../models/AttendanceSession';
 import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
+import { phoneQr } from '../services/PhoneQrService';
 
 let io: Server | null = null;
 
@@ -23,6 +24,17 @@ export const initSocket = (server: HttpServer): Server => {
       methods: ['GET', 'POST']
     }
   });
+
+  // Students' phones listen here for the stamp and for the answer to their request. They do not sign in,
+  // and nothing about attendance is ever sent on this connection.
+  const students = io.of('/student');
+  students.on('connection', (socket: Socket) => {
+    socket.emit('stamp', phoneQr.current());
+    socket.on('watch', (keyId: unknown) => {
+      if (typeof keyId === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(keyId)) socket.join(`device:${keyId}`);
+    });
+  });
+  phoneQr.onStamp((info) => students.emit('stamp', info));
 
   // Only signed-in staff may connect
   io.use(async (socket, next) => {
@@ -114,6 +126,15 @@ export const ioEmitter = {
   /** Drops the live connections of an account that was deactivated or had its role changed. */
   disconnectUser: (userId: string) => {
     io?.in(`user:${userId}`).disconnectSockets(true);
+  },
+
+  /** Tells a waiting phone what happened to its request. */
+  emitDeviceStatus: (keyId: string, status: 'NONE' | 'PENDING' | 'APPROVED') => {
+    io?.of('/student').to(`device:${keyId}`).emit('deviceStatus', { status });
+  },
+
+  emitScanModeChanged: (sessionId: string, scanMode: string) => {
+    io?.to(`session:${sessionId}`).emit('scanModeChanged', { scanMode });
   },
 
   emitTimetableUpdated: () => {

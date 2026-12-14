@@ -10,6 +10,7 @@ import { BlockListService } from './BlockListService';
 import { buildReviewList, markBlockedAttempt, readReviewDecisions, reopenSession } from '../utils/sessionReview';
 import { withLock, withSessionLock } from '../utils/keyedLock';
 import { badRequest, readRollNumber, readText, textParams } from '../utils/input';
+import { modeForNewSession, phoneRequiredError, readScanInput } from '../utils/scanMode';
 import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
 
 export class CustomAttendanceService {
@@ -44,10 +45,11 @@ export class CustomAttendanceService {
     academicYear?: unknown,
     year?: number,
     semester?: number,
-    section?: unknown
+    section?: unknown,
+    scanMode?: unknown
   ): Promise<ICustomAttendanceSession> {
     return withLock('start:custom', () =>
-      this.createSession(facultyId, sessionTitle, venue, description, eventDate, studentRoster, academicYear, year, semester, section)
+      this.createSession(facultyId, sessionTitle, venue, description, eventDate, studentRoster, academicYear, year, semester, section, scanMode)
     );
   }
 
@@ -61,7 +63,8 @@ export class CustomAttendanceService {
     academicYear?: unknown,
     year?: number,
     semester?: number,
-    section?: unknown
+    section?: unknown,
+    scanMode?: unknown
   ): Promise<ICustomAttendanceSession> {
     // Check if faculty already has an active custom session
     const activeSession = await this.customRepo.findActiveByFaculty(facultyId);
@@ -111,6 +114,7 @@ export class CustomAttendanceService {
       totalStudents: attendanceRecords.length,
       startTime: new Date(),
       sessionStatus: 'ACTIVE',
+      scanMode: await modeForNewSession(scanMode),
       academicYear: typeof academicYear === 'string' ? academicYear : undefined,
       year: Number.isFinite(year) ? year : undefined,
       semester: Number.isFinite(semester) ? semester : undefined,
@@ -131,12 +135,11 @@ export class CustomAttendanceService {
     return this.customRepo.findActiveByFaculty(facultyId);
   }
 
-  async processScan(sessionId: string, rollNumber: unknown): Promise<any> {
-    const roll = readRollNumber(rollNumber);
-    return withSessionLock(sessionId, () => this.recordScan(sessionId, roll));
+  async processScan(sessionId: string, input: unknown, manual = false): Promise<any> {
+    return withSessionLock(sessionId, () => this.recordScan(sessionId, input, manual));
   }
 
-  private async recordScan(sessionId: string, rollNumber: string): Promise<any> {
+  private async recordScan(sessionId: string, input: unknown, manual: boolean): Promise<any> {
     const session = await this.customRepo.findById(sessionId);
     if (!session) {
       const err: CustomError = new Error('Custom attendance session not found.');
@@ -149,6 +152,8 @@ export class CustomAttendanceService {
       err.statusCode = 400;
       throw err;
     }
+
+    const { rollNumber, method, phoneRequired } = await readScanInput(input, session.scanMode, manual);
 
     // Block list: these roll numbers can never scan, whatever the session roster says
     try {
@@ -181,6 +186,8 @@ export class CustomAttendanceService {
 
     const timestamp = new Date();
 
+    if (phoneRequired) throw phoneRequiredError(studentRecord.rollNumber, studentRecord.studentName);
+
     // 5-second cooldown check to prevent accidental double-scanning
     const lastScan = studentRecord.scans[studentRecord.scans.length - 1];
     if (lastScan) {
@@ -200,17 +207,17 @@ export class CustomAttendanceService {
     if (oldStatus === 'ABSENT') {
       newStatus = 'PRESENT';
       studentRecord.status = 'PRESENT';
-      studentRecord.scans.push({ action: 'IN', timestamp });
+      studentRecord.scans.push({ action: 'IN', timestamp, method });
       logMessage = 'Entered session';
     } else if (oldStatus === 'PRESENT') {
       newStatus = 'AWAY';
       studentRecord.status = 'AWAY';
-      studentRecord.scans.push({ action: 'OUT', timestamp });
+      studentRecord.scans.push({ action: 'OUT', timestamp, method });
       logMessage = 'Left session';
     } else if (oldStatus === 'AWAY') {
       newStatus = 'PRESENT';
       studentRecord.status = 'PRESENT';
-      studentRecord.scans.push({ action: 'IN', timestamp });
+      studentRecord.scans.push({ action: 'IN', timestamp, method });
 
       const scansCount = studentRecord.scans.length;
       if (scansCount >= 2) {
@@ -248,7 +255,8 @@ export class CustomAttendanceService {
       timestamp,
       rollNumber: studentRecord.rollNumber,
       studentName: studentRecord.studentName,
-      logMessage
+      logMessage,
+      method
     });
 
     return {

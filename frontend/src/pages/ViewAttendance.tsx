@@ -1,3 +1,4 @@
+import { ScanMethodIcon } from '../components/ScanMethodIcon';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { useSearchParams } from 'react-router-dom';
@@ -39,6 +40,7 @@ interface ISubject {
 interface IScan {
   action: 'IN' | 'OUT';
   timestamp: string;
+  method?: 'CARD' | 'PHONE' | 'MANUAL';
 }
 
 interface IAttendanceRecord {
@@ -623,7 +625,7 @@ export const ViewAttendance: React.FC = () => {
     <div className="space-y-6 pb-12">
       
       {/* 1. HEADER */}
-      <h1 className="text-2xl font-bold text-pvpsit-blue">View Attendance</h1>
+      <h1 className="text-2xl font-bold text-pvpsit-blue">Past Sessions</h1>
 
       {/* 2. TAB SELECTION */}
       <div className="flex border-b border-pvpsit-border bg-white rounded-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1 shadow-sm">
@@ -1238,8 +1240,11 @@ export const ViewAttendance: React.FC = () => {
                         scan.action === 'IN' ? 'bg-green-500 ring-green-50' : 'bg-orange-500 ring-orange-50'
                       }`}></div>
                       <div className="text-xs">
+                        <span className="flex items-center justify-between gap-2">
                         <span className={`font-bold uppercase ${scan.action === 'IN' ? 'text-green-600' : 'text-orange-500'}`}>
                           {scan.action === 'IN' ? 'Entered Room' : 'Left Room'}
+                        </span>
+                        <ScanMethodIcon method={scan.method} />
                         </span>
                         <p className="text-[10px] text-slate-450 font-semibold mt-0.5 font-mono">
                           {new Date(scan.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}

@@ -377,7 +377,7 @@ export const StudentManagement: React.FC = () => {
           }`}
         >
           <Users className="w-4 h-4 mr-1.5" />
-          Roster Viewer
+          Students
         </button>
         <button
           onClick={() => setActiveTab('bulk-import')}
@@ -386,7 +386,7 @@ export const StudentManagement: React.FC = () => {
           }`}
         >
           <Upload className="w-4 h-4 mr-1.5" />
-          Spreadsheet Import
+          Upload spreadsheet
         </button>
         <button
           onClick={() => setActiveTab('custom-list')}
@@ -395,7 +395,7 @@ export const StudentManagement: React.FC = () => {
           }`}
         >
           <Plus className="w-4 h-4 mr-1.5" />
-          Training / FDP Programs
+          Workshop groups
         </button>
         <button
           onClick={() => setActiveTab('block-list')}
@@ -404,7 +404,7 @@ export const StudentManagement: React.FC = () => {
           }`}
         >
           <Ban className="w-4 h-4 mr-1.5" />
-          Block List
+          Blocked students
         </button>
         <button
           onClick={() => setActiveTab('labels')}
@@ -587,11 +587,11 @@ export const StudentManagement: React.FC = () => {
         <div className="max-w-xl mx-auto bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-6">
           <div className="flex items-center space-x-3 text-pvpsit-blue">
             <Upload className="w-6 h-6" />
-            <h3 className="font-bold text-sm">Excel Student Spreadsheet Import</h3>
+            <h3 className="font-bold text-sm">Add students from a spreadsheet</h3>
           </div>
 
           <p className="text-xs text-slate-500 leading-relaxed font-medium">
-            Upload student spreadsheet files. The system automatically reads columns (such as `Roll_Number`, `Name`, and `Section`) and bulk-upserts all sections concurrently.
+            Upload an Excel sheet with a Roll Number, Name and Section column. New students are added and existing ones are updated.
           </p>
 
           <div className="border-2 border-dashed border-slate-200 hover:border-pvpsit-blue/50 rounded-xl p-8 text-center cursor-pointer relative bg-slate-50 transition-colors">
@@ -644,11 +644,11 @@ export const StudentManagement: React.FC = () => {
         <form onSubmit={handleCreateCustomList} className="max-w-3xl mx-auto bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-6">
           <div className="flex items-center space-x-3 text-pvpsit-blue">
             <Plus className="w-6 h-6" />
-            <h3 className="font-bold text-sm">Register Custom Training / FDP Roster</h3>
+            <h3 className="font-bold text-sm">Make a workshop group</h3>
           </div>
 
           <p className="text-xs text-slate-500 leading-relaxed font-medium">
-            Useful for one-off trainings, FDPs, seminars, workshops, or bootcamps. Assign a program section name (e.g. `FDP-ML-2026`) and paste the attendees.
+            For a workshop, training or seminar. Give the group a name (for example FDP-ML-2026) and paste the roll numbers.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-b border-slate-100 pb-6">

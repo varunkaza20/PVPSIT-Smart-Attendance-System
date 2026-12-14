@@ -14,25 +14,25 @@ npm run build
 npm run test-mode
 ```
 
-Scan your cards into that window when asked, then press Enter on an empty line. Open http://localhost:5000.
+Test mode uses four built-in cards (see the table). To scan other cards instead, run `npm run test-mode -- --fresh --ask`. Open http://localhost:5000.
 Passwords are the `SEED_ADMIN_PASSWORD` and `SEED_FACULTY_PASSWORD` values in `backend\.env`.
 
 The order you scan in decides what each card does. The window prints the result.
 
 | Card scanned | Set up as |
 |---|---|
-| 1st | Normal student, label "Placement" |
-| 2nd | Defaulter (2 of 6 classes), label "Hostel" |
-| 3rd | Student of the other section (S2) |
-| 4th | On the block list |
+| 1st (23501A0569) | Normal student, label "Placement" |
+| 2nd (23501A0596) | Defaulter (2 of 6 classes), label "Hostel" |
+| 3rd (23501A0595) | Student of the other section (S2) |
+| 4th (23501A0575) | On the block list |
 | 5th onwards | Normal students |
 
-With fewer than 4 cards, skip the rows you have no card for. You can block any card yourself under Student Management > Block List.
+With fewer than 4 cards, skip the rows you have no card for. You can block any card yourself under Students > Block List.
 You can also type a sample roll number such as `TEST00A501` to act as one more student.
 
 ## A. Scanning (sign in as FAC001)
 
-Regular Attendance > IV Year, Sem 2, Section 1 > pick a class > Start. (There are no classes on Sundays.)
+Take Attendance > A class. Your class for the moment is already chosen (use "Choose a different class" for others) > Start. (There are no classes on Sundays.)
 
 | # | Do this | You should see |
 |---|---|---|
@@ -56,15 +56,15 @@ Regular Attendance > IV Year, Sem 2, Section 1 > pick a class > Start. (There ar
 
 | # | Do this | You should see |
 |---|---|---|
-| 16 | Custom Attendance > Manual Entry: add card 3 (roll and name) and start | Session starts |
+| 16 | Take Attendance > An event > Type them in: add card 3 (roll and name) and start | Session starts |
 | 17 | Scan card 3, then a card that is not in the list | Present; then refused |
-| 18 | End the session | It appears in View Attendance > Custom Attendance |
+| 18 | End the session | It appears in Past Sessions > Events |
 
 ## C. After class
 
 | # | Do this | You should see |
 |---|---|---|
-| 19 | View Attendance | Today's session and 6 older ones |
+| 19 | Past Sessions | Today's session and 6 older ones |
 | 20 | Click a session row, then download PDF and Excel | Files download |
 | 21 | In the open session, change one student and give a reason | New status is saved |
 | 22 | Search by card 1's roll number | Only sessions that include it |
@@ -76,13 +76,28 @@ Regular Attendance > IV Year, Sem 2, Section 1 > pick a class > Start. (There ar
 
 | # | Do this | You should see |
 |---|---|---|
-| 26 | Student Management > Labels: add a new label to card 1 | The faculty screen shows it |
-| 27 | Block List: remove card 4, then scan it in a new session | It is accepted |
+| 26 | Students > Labels: add a new label to card 1 | The faculty screen shows it |
+| 27 | Blocked students: remove card 4, then scan it in a new session | It is accepted |
 | 28 | Edit card 1's name | The new name appears in new sessions and reports |
 | 29 | Settings: change the attendance threshold to 20, scan card 2 in a new session | Accepted (set it back to 75) |
 | 30 | Add a faculty member, a subject and a timetable class | The new faculty sees the class |
 | 31 | Settings > Move to next semester | III Year moves to IV Year, IV Year graduates |
 | 32 | Undo last change | Back to 2026-27, Semester 2 |
+
+## Phone QR (needs a phone and https, or the phone browser on this same computer)
+
+| # | Do this | You should see |
+|---|---|---|
+| 33 | Open the site, check the first page | Two options: For Faculty, For Students |
+| 34 | For Students: type card 1's roll number, Register | "Waiting for approval" |
+| 35 | Faculty: Student Phones > Approve | The phone shows a QR by itself |
+| 36 | Start a session, scan the phone's QR | The student is Present, log says "phone" |
+| 37 | Scan the phone again after 5 seconds | The student is Away, then Present on the next scan |
+| 38 | Switch the session to Phone only, scan a card | "Mark present by hand?" and a manual entry if you confirm |
+| 39 | Switch to ID card only, scan a phone | The phone code is refused |
+| 40 | Send a screenshot of the QR to a friend and scan it later | Refused as already used or expired |
+| 41 | Student Phones > Reset | The phone returns to Register |
+| 42 | Settings: lock the scan type | Faculty see the choice greyed out |
 
 ## Finish
 

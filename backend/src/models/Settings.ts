@@ -9,6 +9,11 @@ export interface ISettings extends Document {
   enableScannerSound: boolean;
   /** Defaulters are only blocked once this many classes have been held in the semester */
   minClassesForDefaulter: number;
+  /** Which scans new sessions accept, and whether faculty may change it */
+  defaultScanMode: 'BOTH' | 'CARD' | 'PHONE';
+  lockScanMode: boolean;
+  /** How often phone QR codes expire, in minutes */
+  qrStampMinutes: number;
   /** Set through the admin's term setup, never edited directly */
   currentAcademicYear?: string;
   currentSemester?: number;
@@ -26,6 +31,9 @@ const SettingsSchema = new Schema<ISettings>(
     sessionTimeout: { type: Number, required: true, default: 50 },
     enableScannerSound: { type: Boolean, required: true, default: false },
     minClassesForDefaulter: { type: Number, required: true, default: 5, min: 0 },
+    defaultScanMode: { type: String, enum: ['BOTH', 'CARD', 'PHONE'], default: 'BOTH' },
+    lockScanMode: { type: Boolean, default: false },
+    qrStampMinutes: { type: Number, default: 10, min: 1, max: 60 },
     currentAcademicYear: { type: String },
     currentSemester: { type: Number, enum: [1, 2] },
     termLockedAt: { type: Date }

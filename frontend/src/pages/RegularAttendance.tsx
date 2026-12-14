@@ -7,6 +7,9 @@ import { ScannerInput } from '../components/ScannerInput';
 import { HeaderActions } from '../components/HeaderActions';
 import { playErrorBeep, preloadErrorBeep } from '../utils/errorBeep';
 import { ScanBlockedPopup, BlockedScanInfo } from '../components/ScanBlockedPopup';
+import { ScanModeControl, ScanMode } from '../components/ScanModeControl';
+import { ManualEntryDialog, ManualEntryInfo } from '../components/ManualEntryDialog';
+import { useScanSettings } from '../hooks/useScanSettings';
 import { useLabelFilter, countStatuses } from '../hooks/useLabelFilter';
 import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
@@ -47,6 +50,7 @@ interface IMovementLog {
   rollNumber: string;
   studentName: string;
   logMessage: string;
+  method?: 'CARD' | 'PHONE' | 'MANUAL';
 }
 
 interface IActiveSession {
@@ -59,6 +63,7 @@ interface IActiveSession {
   year: number;
   semester: number;
   totalStudents: number;
+  scanMode?: ScanMode;
   attendance: IStudentScanned[];
 }
 
@@ -81,15 +86,56 @@ const buildMovementHistory = (students: IStudentScanned[]): IMovementLog[] => {
         logMessage = `Returned (Away duration: ${Math.round((t - lastOut) / 60000)} min)`;
         lastOut = null;
       }
-      entries.push({ timestamp: new Date(sc.timestamp).toISOString(), rollNumber: st.rollNumber, studentName: st.studentName, logMessage });
+      entries.push({ timestamp: new Date(sc.timestamp).toISOString(), rollNumber: st.rollNumber, studentName: st.studentName, logMessage, method: sc.method || 'CARD' });
     });
   });
   return entries.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 };
 
-export const RegularAttendance: React.FC = () => {
+const toMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + (m || 0);
+};
+
+/** "Now" while the class is on, "Next" for the first one still to come today. */
+const slotBadgeFor = (slot: ITimetable | undefined, all: ITimetable[], nowMin: number): '' | 'Now' | 'Next' => {
+  if (!slot) return '';
+  if (nowMin >= toMinutes(slot.startTime) && nowMin < toMinutes(slot.endTime)) return 'Now';
+  const upcoming = all.filter((x) => toMinutes(x.startTime) > nowMin && !(nowMin >= toMinutes(x.startTime) && nowMin < toMinutes(x.endTime)));
+  const nextOne = upcoming.sort((x, y) => toMinutes(x.startTime) - toMinutes(y.startTime))[0];
+  return nextOne && nextOne._id === slot._id && !all.some((x) => nowMin >= toMinutes(x.startTime) && nowMin < toMinutes(x.endTime)) ? 'Next' : '';
+};
+
+/** The class to suggest first: the one on now, else the next one, else the first of the day. */
+const bestSlot = (all: ITimetable[], nowMin: number): ITimetable =>
+  all.find((x) => slotBadgeFor(x, all, nowMin) === 'Now') || all.find((x) => slotBadgeFor(x, all, nowMin) === 'Next') || all[0];
+
+const ClassCard: React.FC<{ slot: ITimetable; selected?: boolean; badge?: string; onPick?: () => void }> = ({ slot, selected, badge, onPick }) => {
+  const body = (
+    <div data-testid={selected ? "selected-class" : undefined} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 p-4 text-left ${selected ? 'border-pvpsit-blue bg-blue-50/40' : 'border-pvpsit-border bg-white hover:border-pvpsit-blue'}`}>
+      <div className="min-w-0">
+        <div className="text-sm font-bold text-pvpsit-dark">{slot.subjectId.subjectName}</div>
+        <div className="mt-0.5 text-xs font-semibold text-slate-500">
+          {slot.startTime} - {slot.endTime} | {/^S\d+$/.test(slot.section) ? `Section ${slot.section.slice(1)}` : slot.section} | {slot.laboratoryId ? slot.laboratoryId.laboratoryName : 'Theory'}
+        </div>
+        {slot.facultyId?.fullName && <div className="mt-0.5 text-[11px] text-slate-400">{slot.facultyId.fullName}</div>}
+      </div>
+      {badge && <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${badge === 'Now' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-pvpsit-blue'}`}>{badge}</span>}
+    </div>
+  );
+  return onPick ? (
+    <button type="button" onClick={onPick} className="block w-full">
+      {body}
+    </button>
+  ) : (
+    body
+  );
+};
+
+export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) => void }> = ({ onActiveChange }) => {
   // Navigation Stage
   const [session, setSession] = useState<IActiveSession | null>(null);
+  useEffect(() => onActiveChange?.(!!session), [!!session]); // eslint-disable-line react-hooks/exhaustive-deps
   
   // Stage 1 (Setup) states
   const [schedule, setSchedule] = useState<ITimetable[]>([]);
@@ -106,13 +152,28 @@ export const RegularAttendance: React.FC = () => {
   useEffect(() => {
     if (term && schedule.length === 0) setSetupConfig((prev) => ({ ...prev, semester: term.semester }));
   }, [term, schedule.length]);
-  const sectionOptions = Array.from(new Set(['S1', 'S2', 'S3', 'S4', ...schedule.map((s) => s.section)]));
+  const nowMinutes = () => new Date().getHours() * 60 + new Date().getMinutes();
+  const slotBadge = (slot: ITimetable | undefined) => slotBadgeFor(slot, schedule, nowMinutes());
 
   // Stage 2 (Live Session) states
   const [searchQuery, setSearchQuery] = useState('');
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
   const [movementLog, setMovementLog] = useState<IMovementLog[]>([]);
   const [blockedPopup, setBlockedPopup] = useState<BlockedScanInfo | null>(null);
+  const [manualAsk, setManualAsk] = useState<ManualEntryInfo | null>(null);
+  const scanSettings = useScanSettings();
+  const [chosenMode, setChosenMode] = useState<ScanMode | null>(null);
+  const startMode: ScanMode = scanSettings.lockScanMode ? scanSettings.defaultScanMode : chosenMode ?? scanSettings.defaultScanMode;
+
+  const changeScanMode = async (mode: ScanMode) => {
+    if (!session) return;
+    try {
+      await axios.post('/api/attendance/scan-mode', { sessionId: session._id, scanMode: mode });
+      setSession((prev) => prev && { ...prev, scanMode: mode });
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Could not change the scan type.');
+    }
+  };
   
   // Highlight flash state
   const [highlightRoll, setHighlightRoll] = useState<string | null>(null);
@@ -133,7 +194,7 @@ export const RegularAttendance: React.FC = () => {
       if (res.data.success) {
         setSchedule(res.data.data);
         if (res.data.data.length > 0) {
-          const first = res.data.data[0];
+          const first = bestSlot(res.data.data, new Date().getHours() * 60 + new Date().getMinutes());
           // Keep the class already picked if it is still on today's timetable
           setSetupConfig((prev) =>
             res.data.data.some((s: ITimetable) => s._id === prev.timetableId)
@@ -254,6 +315,7 @@ export const RegularAttendance: React.FC = () => {
     // Another window may end, resume, close or delete this session
     socket.on('sessionEnding', () => requestEndSession(session._id));
     socket.on('sessionReopened', () => setShowReviewModal(false));
+    socket.on('scanModeChanged', (d: { scanMode: ScanMode }) => setSession((prev) => prev && { ...prev, scanMode: d.scanMode }));
 
     const leave = () => {
       setShowReviewModal(false);
@@ -297,12 +359,13 @@ export const RegularAttendance: React.FC = () => {
   }, [session]);
 
   // 4. Global wedge keyboard scanner integrations
-  const handleBarcodeProcess = async (barcode: string) => {
+  const handleBarcodeProcess = async (barcode: string, manual = false) => {
     if (!session) return;
     try {
       const res = await axios.post('/api/attendance/scan', {
         sessionId: session._id,
-        rollNumber: barcode
+        rollNumber: barcode,
+        ...(manual ? { manual: true } : {})
       });
       // Show the result straight from the reply, in case the live connection is down
       const saved = res.data.student;
@@ -321,6 +384,17 @@ export const RegularAttendance: React.FC = () => {
       if (!err.response || err.response.status >= 500) {
         playErrorBeep();
         toast.error(`${barcode} was NOT recorded. Check the connection and scan again.`, { duration: 8000 });
+        return;
+      }
+      if (err.response?.status === 403 && data?.reason === 'PHONE_REQUIRED') {
+        playErrorBeep();
+        setManualAsk({ rollNumber: data.details?.rollNumber || barcode, studentName: data.details?.studentName });
+        return;
+      }
+      if (typeof data?.reason === 'string' && data.reason.startsWith('QR_')) {
+        // A phone code that is old, copied or from an unknown phone
+        playErrorBeep();
+        toast.error(data.message, { duration: 6000 });
         return;
       }
       if (err.response?.status === 403 && data?.reason === 'BLOCKLIST') {
@@ -351,7 +425,7 @@ export const RegularAttendance: React.FC = () => {
   const handleStartSession = async () => {
     setStarting(true);
     try {
-      const res = await axios.post('/api/attendance/start', setupConfig);
+      const res = await axios.post('/api/attendance/start', { ...setupConfig, scanMode: startMode });
       if (res.data.success) {
         toast.success('Attendance session started successfully!');
         setSession(res.data.data);
@@ -461,99 +535,51 @@ export const RegularAttendance: React.FC = () => {
         // --- STAGE 1: SETUP PANEL ---
         <div className="max-w-2xl mx-auto space-y-6">
           <div className="border-b border-pvpsit-border pb-4">
-            <h1 className="text-2xl font-bold text-pvpsit-blue">Regular Attendance</h1>
-            <p className="text-xs text-slate-500 mt-1">Select year, sem, section to pull today's scheduled classes.</p>
+            <h1 className="text-2xl font-bold text-pvpsit-blue">Take class attendance</h1>
+            <p className="text-xs text-slate-500 mt-1">Check the class below, then start.</p>
           </div>
 
-          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-6">
-            <h3 className="font-bold text-pvpsit-blue text-sm">Academic Details</h3>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Year</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
-                  value={setupConfig.year}
-                  onChange={(e) => setSetupConfig({ ...setupConfig, year: Number(e.target.value) })}
-                >
-                  <option value={2}>II Year</option>
-                  <option value={3}>III Year</option>
-                  <option value={4}>IV Year</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Semester</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
-                  value={setupConfig.semester}
-                  onChange={(e) => setSetupConfig({ ...setupConfig, semester: Number(e.target.value) })}
-                >
-                  <option value={1}>Sem 1</option>
-                  <option value={2}>Sem 2</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Section</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
-                  value={setupConfig.section}
-                  onChange={(e) => setSetupConfig({ ...setupConfig, section: e.target.value })}
-                >
-                  {sectionOptions.map((sec) => (
-                    <option key={sec} value={sec}>{/^S\d+$/.test(sec) ? `Section ${sec.slice(1)}` : sec}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
+          <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-5">
             {loadingSchedule ? (
-              <div className="p-6 text-center text-slate-500">Retrieving today's slots...</div>
-            ) : !schedule.some((s) => s.year === setupConfig.year && s.section === setupConfig.section && s.semester === setupConfig.semester) ? (
-              <div className="p-6 bg-red-50 border border-red-200 rounded-lg text-xs font-semibold text-pvpsit-danger text-center">
-                No classes scheduled for today matching these filters.
+              <div className="p-6 text-center text-slate-500">Finding your classes...</div>
+            ) : schedule.length === 0 ? (
+              <div className="p-6 bg-slate-50 border border-pvpsit-border rounded-lg text-center">
+                <p className="text-sm font-bold text-pvpsit-dark">No classes are scheduled for you today.</p>
+                <p className="text-xs text-slate-500 mt-1">For a workshop or training, use <b>An event</b> at the top of this page.</p>
               </div>
             ) : (
-              <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Select Scheduled Slot *</label>
-                <select
-                  className="w-full px-3 py-2.5 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
-                  value={setupConfig.timetableId}
-                  onChange={(e) => setSetupConfig({ ...setupConfig, timetableId: e.target.value })}
-                >
-                  {schedule
-                    .filter((s) => s.year === setupConfig.year && s.section === setupConfig.section && s.semester === setupConfig.semester)
-                    .map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.startTime} - {s.endTime} | {s.subjectId.subjectName} {s.laboratoryId ? `(${s.laboratoryId.laboratoryName})` : ''} (Faculty: {s.facultyId?.fullName || 'N/A'})
-                      </option>
-                    ))}
-                </select>
-              </div>
+              <>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                    {slotBadge(preview) === 'Now' ? 'Your class right now' : slotBadge(preview) === 'Next' ? 'Your next class' : 'Your class'}
+                  </div>
+                  {preview && <ClassCard slot={preview} selected badge={slotBadge(preview)} />}
+                </div>
+                {schedule.length > 1 && (
+                  <details className="group" data-testid="other-classes">
+                    <summary className="cursor-pointer select-none text-xs font-bold text-pvpsit-blue">
+                      Choose a different class ({schedule.length - 1})
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      {schedule
+                        .filter((slot) => slot._id !== setupConfig.timetableId)
+                        .map((slot) => (
+                          <ClassCard
+                            key={slot._id}
+                            slot={slot}
+                            badge={slotBadge(slot)}
+                            onPick={() =>
+                              setSetupConfig({ year: slot.year, semester: slot.semester, section: slot.section, timetableId: slot._id })
+                            }
+                          />
+                        ))}
+                    </div>
+                  </details>
+                )}
+              </>
             )}
 
-            {/* Preview Card */}
-            {preview && (
-              <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div>
-                  <span className="font-semibold text-slate-400 block uppercase mb-0.5">Subject</span>
-                  <span className="font-bold text-pvpsit-dark text-sm">{preview.subjectId.subjectName}</span>
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-400 block uppercase mb-0.5">Classroom / Lab</span>
-                  <span className="font-bold text-pvpsit-dark text-sm">
-                    {preview.laboratoryId ? preview.laboratoryId.laboratoryName : 'Theory Class'}
-                  </span>
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-400 block uppercase mb-0.5">Assigned time slot</span>
-                  <span className="font-semibold text-slate-600 text-sm">{preview.startTime} - {preview.endTime}</span>
-                </div>
-                <div>
-                  <span className="font-semibold text-slate-400 block uppercase mb-0.5">Duration</span>
-                  <span className="font-semibold text-slate-600 text-sm">{preview.duration} minutes</span>
-                </div>
-              </div>
-            )}
+            <ScanModeControl value={startMode} onChange={setChosenMode} locked={scanSettings.lockScanMode} />
 
             <button
               onClick={handleStartSession}
@@ -561,7 +587,7 @@ export const RegularAttendance: React.FC = () => {
               className="w-full py-3 bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-colors disabled:bg-blue-300 flex items-center justify-center"
             >
               <Play className="w-4 h-4 mr-2" />
-              START ATTENDANCE SESSION
+              START ATTENDANCE
             </button>
           </div>
         </div>
@@ -585,10 +611,13 @@ export const RegularAttendance: React.FC = () => {
             </div>
 
             {/* Active Scanner Text Box */}
-            <ScannerInput
-              onScan={handleBarcodeProcess}
-              enabled={!!session && !showReviewModal}
-            />
+            <div className="flex flex-col items-start gap-2">
+              <ScannerInput
+                onScan={(code) => handleBarcodeProcess(code)}
+                enabled={!!session && !showReviewModal}
+              />
+              <ScanModeControl value={session.scanMode || 'BOTH'} onChange={changeScanMode} locked={scanSettings.lockScanMode} label="Accepting" />
+            </div>
 
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
               {/* Elapsed Timer */}
@@ -731,6 +760,15 @@ export const RegularAttendance: React.FC = () => {
       )}
 
       <ScanBlockedPopup info={blockedPopup} onClose={() => setBlockedPopup(null)} />
+      <ManualEntryDialog
+        info={manualAsk}
+        onClose={() => setManualAsk(null)}
+        onConfirm={() => {
+          const roll = manualAsk?.rollNumber;
+          setManualAsk(null);
+          if (roll) handleBarcodeProcess(roll, true);
+        }}
+      />
 
       {/* AWAY REVIEW DIALOG MODAL */}
       {showReviewModal && (

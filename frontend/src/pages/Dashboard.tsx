@@ -7,11 +7,8 @@ import {
   Play, 
   PlusCircle, 
   Eye, 
-  BarChart2, 
   Calendar, 
   Clock, 
-  Users, 
-  CheckCircle, 
   AlertCircle,
   TrendingUp,
   Activity,
@@ -198,87 +195,69 @@ export const Dashboard: React.FC = () => {
   return (
     <div className="space-y-8 animate-fade-in pb-12">
       
-      {/* 1. WELCOME SECTION */}
-      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 text-white rounded-2xl p-6 shadow-md relative overflow-hidden">
-        <div className="absolute right-0 top-0 opacity-10 translate-x-12 -translate-y-12">
-          <Activity className="w-96 h-96" />
-        </div>
-        <span className="text-xs font-bold bg-white/20 px-3 py-1 rounded-full uppercase tracking-wider select-none">
-          PVPSIT ERP PORTAL
-        </span>
-        <h1 className="text-2xl font-bold font-outfit mt-3">
+      {/* 1. WELCOME */}
+      <div>
+        <h1 className="text-2xl font-bold text-pvpsit-dark">
           {greeting}, {user?.fullName || 'User'}
         </h1>
-        <p className="text-sm opacity-80 font-medium mt-1">
-          Today is {todayFormatted}
-        </p>
+        <p className="text-sm text-slate-500 font-medium mt-1">{todayFormatted}</p>
       </div>
 
-      {/* 2. QUICK ACTIONS */}
-      <div>
-        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Quick Actions</h3>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-          
-          <button
-            onClick={() => navigate('/regular-attendance')}
-            className="bg-white border-2 border-pvpsit-blue/5 hover:border-pvpsit-blue hover:shadow-md rounded-xl p-5 flex flex-col items-start transition-all group text-left"
-          >
-            <div className="p-3 bg-blue-50 text-pvpsit-blue rounded-lg group-hover:bg-pvpsit-blue group-hover:text-white transition-all">
-              <Play className="w-5 h-5" />
+      {/* 2. A RUNNING SESSION COMES FIRST, SO IT IS NEVER LOST */}
+      {activeSessionsState.map((act) => {
+        const isCustom = act.isCustom;
+        return (
+          <div key={act._id} data-testid="running-banner" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-300 bg-green-50 p-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <Activity className="w-5 h-5 shrink-0 animate-pulse text-pvpsit-success" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase text-green-700">{isCustom ? 'Event running' : 'Class running'}</div>
+                <div className="truncate text-sm font-bold text-pvpsit-dark">
+                  {isCustom ? act.sessionTitle : `${act.subjectId?.shortName || 'Class'}${act.subjectId?.subjectName ? ' - ' + act.subjectId.subjectName : ''}`}
+                </div>
+              </div>
             </div>
-            <span className="text-sm font-bold text-pvpsit-dark mt-4">Start Regular Attendance</span>
-            <span className="text-[10px] font-semibold text-slate-400 mt-1 leading-snug">Begin session from daily timetable slots.</span>
-          </button>
+            <button
+              onClick={() => navigate(isCustom ? '/take-attendance?type=event' : '/take-attendance?type=class')}
+              className="px-4 py-2 bg-pvpsit-success hover:opacity-90 text-white rounded-lg text-xs font-bold"
+            >
+              Back to scanning
+            </button>
+          </div>
+        );
+      })}
 
+      {/* 3. THREE THINGS PEOPLE DO MOST */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {([
+          ['/take-attendance?type=class', 'Take class attendance', 'From today\'s timetable', <Play key="a" className="w-5 h-5" />, 'text-pvpsit-blue bg-blue-50'],
+          ['/take-attendance?type=event', 'Take event attendance', 'Workshop, training, seminar', <PlusCircle key="b" className="w-5 h-5" />, 'text-amber-600 bg-amber-50'],
+          ['/view-attendance', 'Past sessions', 'Check, correct and download', <Eye key="c" className="w-5 h-5" />, 'text-emerald-600 bg-emerald-50']
+        ] as const).map(([to, title, hint, icon, tone]) => (
           <button
-            onClick={() => navigate('/custom-attendance')}
-            className="bg-white border-2 border-amber-500/5 hover:border-amber-500 hover:shadow-md rounded-xl p-5 flex flex-col items-start transition-all group text-left"
+            key={to}
+            onClick={() => navigate(to)}
+            className="bg-white border border-pvpsit-border hover:border-pvpsit-blue hover:shadow-md rounded-xl p-5 flex items-center gap-4 transition-all text-left"
           >
-            <div className="p-3 bg-amber-50 text-amber-600 rounded-lg group-hover:bg-amber-500 group-hover:text-white transition-all">
-              <PlusCircle className="w-5 h-5" />
+            <div className={`p-3 rounded-lg ${tone}`}>{icon}</div>
+            <div>
+              <div className="text-sm font-bold text-pvpsit-dark">{title}</div>
+              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">{hint}</div>
             </div>
-            <span className="text-sm font-bold text-pvpsit-dark mt-4">Start Custom Attendance</span>
-            <span className="text-[10px] font-semibold text-slate-400 mt-1 leading-snug">Launch attendance for FDP, training or events.</span>
           </button>
-
-          <button
-            onClick={() => navigate('/view-attendance')}
-            className="bg-white border-2 border-emerald-500/5 hover:border-emerald-500 hover:shadow-md rounded-xl p-5 flex flex-col items-start transition-all group text-left"
-          >
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg group-hover:bg-emerald-500 group-hover:text-white transition-all">
-              <Eye className="w-5 h-5" />
-            </div>
-            <span className="text-sm font-bold text-pvpsit-dark mt-4">View Attendance</span>
-            <span className="text-[10px] font-semibold text-slate-400 mt-1 leading-snug">Review, audit and edit completed registers.</span>
-          </button>
-
-          <button
-            onClick={() => navigate('/reports')}
-            className="bg-white border-2 border-purple-500/5 hover:border-purple-500 hover:shadow-md rounded-xl p-5 flex flex-col items-start transition-all group text-left"
-          >
-            <div className="p-3 bg-purple-50 text-purple-600 rounded-lg group-hover:bg-purple-500 group-hover:text-white transition-all">
-              <BarChart2 className="w-5 h-5" />
-            </div>
-            <span className="text-sm font-bold text-pvpsit-dark mt-4">Generate Reports</span>
-            <span className="text-[10px] font-semibold text-slate-400 mt-1 leading-snug">Analyze metrics and download spreadsheets.</span>
-          </button>
-
-        </div>
+        ))}
       </div>
 
       {/* Grid container for schedule & stats */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="space-y-6">
         
         {/* 3. TODAY'S SCHEDULE (2 Cols) */}
-        <div className="lg:col-span-2 min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col">
+        <div className="min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-bold text-pvpsit-blue text-sm flex items-center">
               <Calendar className="w-4 h-4 mr-2" />
-              Today's Schedule ({schedule.length} Sessions)
+              Today's classes ({schedule.length})
             </h3>
-            <span className="text-[10px] font-bold text-slate-400 uppercase">
-              My Timetable Slots
-            </span>
           </div>
 
           {loadingSchedule ? (
@@ -289,7 +268,7 @@ export const Dashboard: React.FC = () => {
           ) : schedule.length === 0 ? (
             <div className="p-12 text-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg flex-1 flex flex-col items-center justify-center">
               <AlertCircle className="w-10 h-10 text-slate-300 mb-2" />
-              <p className="text-xs font-semibold">No scheduled sessions for you today.</p>
+              <p className="text-xs font-semibold">No classes scheduled for you today.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -299,7 +278,6 @@ export const Dashboard: React.FC = () => {
                     <th className="py-2.5 px-4 font-semibold">Time</th>
                     <th className="py-2.5 px-4 font-semibold">Subject</th>
                     <th className="py-2.5 px-4 font-semibold">Section</th>
-                    <th className="py-2.5 px-4 font-semibold">Laboratory</th>
                     {user?.role === 'ADMIN' && <th className="py-2.5 px-4 font-semibold">Faculty</th>}
                     <th className="py-2.5 px-4 font-semibold text-right">Status</th>
                   </tr>
@@ -315,11 +293,9 @@ export const Dashboard: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 font-semibold text-pvpsit-dark">
                           {item.subjectId?.shortName || 'N/A'} <span className="text-slate-400 font-medium">({item.subjectId?.subjectName || 'No Subject'})</span>
+                          {item.laboratoryId && <span className="ml-1 text-[10px] font-bold text-slate-400">Lab: {item.laboratoryId.laboratoryName}</span>}
                         </td>
                         <td className="py-3 px-4 font-bold text-slate-600">{item.section}</td>
-                        <td className="py-3 px-4 text-slate-500">
-                          {item.laboratoryId ? item.laboratoryId.laboratoryName : 'Theory'}
-                        </td>
                         {user?.role === 'ADMIN' && (
                           <td className="py-3 px-4 text-slate-600 font-medium">
                             {item.facultyId?.fullName || 'Unassigned'}
@@ -343,68 +319,45 @@ export const Dashboard: React.FC = () => {
           )}
         </div>
 
-        {/* 4. TODAY'S STATISTICS (1 Col) */}
-        <div className="bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col justify-between">
-          <div>
-            <h3 className="font-bold text-pvpsit-blue text-sm flex items-center mb-4">
-              <TrendingUp className="w-4 h-4 mr-2" />
-              Today's Statistics
-            </h3>
-            
-            <div className="space-y-4">
-              <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border flex justify-between items-center">
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Sessions Conducted</div>
-                  <div className="text-lg font-bold text-pvpsit-dark mt-0.5">{stats.sessionsCount}</div>
-                </div>
-                <CheckCircle className="w-5 h-5 text-pvpsit-blue opacity-55" />
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border flex justify-between items-center">
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Present Students</div>
-                  <div className="text-lg font-bold text-pvpsit-success mt-0.5">{stats.presentCount}</div>
-                </div>
-                <Users className="w-5 h-5 text-pvpsit-success opacity-55" />
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border flex justify-between items-center">
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Absent Students</div>
-                  <div className="text-lg font-bold text-pvpsit-danger mt-0.5">{stats.absentCount}</div>
-                </div>
-                <AlertCircle className="w-5 h-5 text-pvpsit-danger opacity-55" />
-              </div>
+        {/* 4. THE NUMBERS, FOR WHOEVER WANTS THEM */}
+        <details className="bg-white rounded-xl border border-pvpsit-border p-4 shadow-sm" data-testid="today-numbers">
+          <summary className="cursor-pointer select-none font-bold text-pvpsit-blue text-sm flex items-center">
+            <TrendingUp className="w-4 h-4 mr-2" />
+            Today's numbers
+          </summary>
+          <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Sessions taken</div>
+              <div className="text-lg font-bold text-pvpsit-dark mt-0.5">{stats.sessionsCount}</div>
+            </div>
+            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Present</div>
+              <div className="text-lg font-bold text-pvpsit-success mt-0.5">{stats.presentCount}</div>
+            </div>
+            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Absent</div>
+              <div className="text-lg font-bold text-pvpsit-danger mt-0.5">{stats.absentCount}</div>
+            </div>
+            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Average attendance</div>
+              <div className="text-lg font-bold text-pvpsit-blue mt-0.5">{stats.averagePercentage}%</div>
             </div>
           </div>
-
-          <div className="border-t border-pvpsit-border pt-4 mt-4">
-            <div className="flex justify-between items-center">
-              <div>
-                <span className="text-[9px] font-bold text-slate-400 uppercase">Avg Attendance Rate</span>
-                <div className="text-2xl font-black text-pvpsit-blue mt-0.5">{stats.averagePercentage}%</div>
-              </div>
-              <div className="w-12 h-12 rounded-full border-4 border-pvpsit-blue/20 border-t-pvpsit-blue flex items-center justify-center font-bold text-[10px] text-pvpsit-blue animate-spin-slow">
-                %
-              </div>
-            </div>
-          </div>
-        </div>
+        </details>
 
       </div>
 
       {/* Grid container for recent sessions & activities */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* 5. RECENT SESSIONS (2 Cols) */}
-        <div className="lg:col-span-2 min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm">
+      <div>
+        {/* 5. RECENT SESSIONS */}
+        <div className="min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold text-pvpsit-blue text-sm">Recent Attendance Sessions</h3>
+            <h3 className="font-bold text-pvpsit-blue text-sm">Recent sessions</h3>
             <button 
               onClick={() => navigate('/view-attendance')}
               className="text-xs font-bold text-pvpsit-blue hover:text-blue-700 flex items-center"
             >
-              View Archive
+              See all
               <ArrowRight className="w-3.5 h-3.5 ml-1" />
             </button>
           </div>
@@ -421,7 +374,7 @@ export const Dashboard: React.FC = () => {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {recentSessions.map((session) => {
+              {recentSessions.slice(0, 5).map((session) => {
                 const present = session.presentCount || 0;
                 const pct = session.totalStudents > 0 ? Math.round((present / session.totalStudents) * 100) : 0;
                 
@@ -446,11 +399,11 @@ export const Dashboard: React.FC = () => {
                     <div className="space-y-1">
                       <div className="flex items-center space-x-2">
                         <span className="text-[9px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded uppercase">
-                          Code: {session.sessionCode}
+                          {session.sessionCode}
                         </span>
                         {isCustom && (
                           <span className="text-[8px] font-bold bg-orange-50 text-orange-600 px-1.5 py-0.5 rounded uppercase border border-orange-100">
-                            Custom
+                            Event
                           </span>
                         )}
                       </div>
@@ -462,7 +415,7 @@ export const Dashboard: React.FC = () => {
                         <span>•</span>
                         <span>{dateStr} | {timeStr}</span>
                         <span>•</span>
-                        <span>Total: {session.totalStudents} Students</span>
+                        <span>{session.totalStudents} students</span>
                       </div>
                     </div>
 
@@ -481,55 +434,6 @@ export const Dashboard: React.FC = () => {
               })}
             </div>
           )}
-        </div>
-
-        {/* 6. ACTIVE SESSIONS (1 Col) */}
-        <div className="bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col min-h-[300px]">
-          <h3 className="font-bold text-pvpsit-blue text-sm flex items-center mb-4 border-b border-pvpsit-border pb-3">
-            <Activity className="w-4 h-4 mr-2 animate-pulse text-pvpsit-danger" />
-            Active Sessions
-          </h3>
-
-          <div className="space-y-4 flex-1 overflow-y-auto max-h-[360px] pr-1">
-            {activeSessionsState.length === 0 ? (
-              <div className="text-center py-12 text-slate-400 font-semibold border-2 border-dashed border-slate-100 rounded-lg flex flex-col justify-center items-center h-full min-h-[200px]">
-                <Clock className="w-8 h-8 text-slate-300 mb-2 animate-pulse" />
-                <p className="text-xs">No active sessions running.</p>
-              </div>
-            ) : (
-              activeSessionsState.map((act) => {
-                const isCustom = act.isCustom;
-                const timeStr = new Date(act.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                
-                return (
-                  <div key={act._id} className="p-4 bg-slate-50 border border-pvpsit-border rounded-xl space-y-2 relative overflow-hidden">
-                    <div className="flex justify-between items-start">
-                      <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded uppercase ${
-                        isCustom ? 'bg-orange-50 text-orange-600 border border-orange-100' : 'bg-green-50 text-pvpsit-success border border-green-100'
-                      }`}>
-                        {isCustom ? 'Custom' : 'Regular'}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-bold">{timeStr}</span>
-                    </div>
-
-                    <h4 className="text-xs font-black text-pvpsit-dark line-clamp-1">
-                      {isCustom ? act.sessionTitle : `${act.subjectId?.shortName || 'N/A'} - ${act.subjectId?.subjectName || 'No Subject'}`}
-                    </h4>
-
-                    <div className="text-[10px] text-slate-500 font-semibold flex justify-between items-center pt-1.5">
-                      <span>{isCustom ? `Venue: ${act.venue}` : `Sec: S${act.section}`}</span>
-                      <button
-                        onClick={() => navigate(isCustom ? '/custom-attendance' : '/regular-attendance')}
-                        className="px-2.5 py-1 bg-pvpsit-blue hover:bg-blue-700 text-white rounded text-[10px] font-bold transition-all"
-                      >
-                        Resume
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
         </div>
 
       </div>

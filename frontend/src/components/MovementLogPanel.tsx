@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ScanMethodIcon } from './ScanMethodIcon';
 
 interface LogEntry {
   timestamp: string | Date;
   rollNumber: string;
   studentName: string;
   logMessage: string;
+  /** How the scan was made; missing for refused scans */
+  method?: 'CARD' | 'PHONE' | 'MANUAL';
 }
+
 
 /**
  * The live scan log beside the class list. Starts closed (a narrow strip) to give the list the full width.
@@ -60,7 +64,10 @@ export const MovementLogPanel: React.FC<{ entries: LogEntry[] }> = ({ entries })
                 <span className="text-pvpsit-blue">{log.rollNumber}</span>
               </div>
               <div className="font-medium text-pvpsit-dark truncate">{log.studentName}</div>
-              <div className="font-semibold text-slate-600">{log.logMessage}</div>
+              <div className="flex items-center justify-between gap-2 font-semibold text-slate-600">
+                <span>{log.logMessage}</span>
+                {log.method && <ScanMethodIcon method={log.method} />}
+              </div>
             </div>
           ))
         )}

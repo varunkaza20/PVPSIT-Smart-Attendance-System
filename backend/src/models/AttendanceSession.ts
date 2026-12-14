@@ -3,6 +3,8 @@ import { Schema, model, Document, Types } from 'mongoose';
 export interface IScan {
   action: 'IN' | 'OUT';
   timestamp: Date;
+  /** How the scan was made. Older records have none, meaning an ID card. */
+  method?: 'CARD' | 'PHONE' | 'MANUAL';
 }
 
 export interface IAttendanceRecord {
@@ -33,6 +35,8 @@ export interface IAttendanceSession extends Document {
   startTime: Date;
   endTime?: Date;
   sessionStatus: 'ACTIVE' | 'ENDING' | 'COMPLETED';
+  /** Which scans the session accepts: ID cards, phone QR codes, or both */
+  scanMode: 'BOTH' | 'CARD' | 'PHONE';
   attendance: IAttendanceRecord[];
   
   editedBy?: Types.ObjectId;
@@ -52,7 +56,8 @@ export interface IAttendanceSession extends Document {
 
 const ScanSchema = new Schema<IScan>({
   action: { type: String, enum: ['IN', 'OUT'], required: true },
-  timestamp: { type: Date, required: true, default: Date.now }
+  timestamp: { type: Date, required: true, default: Date.now },
+  method: { type: String, enum: ['CARD', 'PHONE', 'MANUAL'] }
 }, { _id: false });
 
 const AttendanceRecordSchema = new Schema<IAttendanceRecord>({
@@ -97,6 +102,7 @@ const AttendanceSessionSchema = new Schema<IAttendanceSession>(
       }
     },
     totalStudents: { type: Number, required: true },
+    scanMode: { type: String, enum: ['BOTH', 'CARD', 'PHONE'], default: 'BOTH' },
     startTime: { type: Date, required: true, index: true },
     endTime: { type: Date },
     sessionStatus: {

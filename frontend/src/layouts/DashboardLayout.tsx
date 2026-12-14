@@ -1,5 +1,6 @@
 import { Footer } from '../components/Footer';
 import React, { useState, useEffect } from 'react';
+import { usePendingPhones, useRunningSession } from '../hooks/useHeaderStatus';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -10,12 +11,14 @@ import {
   Sliders,
   LogOut,
   Clock,
-  Building,
   UserCheck,
   Menu,
   ChevronLeft,
   LayoutDashboard,
-  Eye
+  Eye,
+  Smartphone,
+  Play,
+  Radio
 } from 'lucide-react';
 
 interface DashboardLayoutProps {
@@ -23,6 +26,21 @@ interface DashboardLayoutProps {
 }
 
 const WIDE = '(min-width: 1024px)';
+
+const ITEM_ON = 'bg-pvpsit-blue text-white';
+const ITEM_OFF = 'text-slate-600 hover:bg-slate-100';
+
+/** The red number on a menu item or icon */
+const Badge: React.FC<{ n: number; className?: string }> = ({ n, className = '' }) =>
+  n > 0 ? (
+    <span
+      data-testid="phones-badge"
+      aria-label={`${n} waiting`}
+      className={`inline-flex min-w-[18px] items-center justify-center rounded-full bg-pvpsit-danger px-1 text-[10px] font-bold leading-[18px] text-white ${className}`}
+    >
+      {n > 99 ? '99+' : n}
+    </span>
+  ) : null;
 
 /** True on laptop and desktop widths, where the menu stays on screen. */
 const useWideScreen = () => {
@@ -51,6 +69,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
   const isWide = useWideScreen();
   const [menuOpen, setMenuOpen] = useState(false);
+  const pendingPhones = usePendingPhones(location.pathname);
+  const running = useRunningSession(location.pathname);
+  const onTakeAttendance = location.pathname === '/take-attendance';
   // The slide-out menu is always shown in full
   const isCollapsed = isWide && collapsedPreference;
 
@@ -88,15 +109,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   const getBreadcrumb = () => {
     const path = location.pathname;
     if (path.includes('/dashboard')) return 'Dashboard';
-    if (path.includes('/regular-attendance')) return 'Regular Attendance';
-    if (path.includes('/custom-attendance')) return 'Custom Attendance';
-    if (path.includes('/view-attendance')) return 'View Attendance';
+    if (path.includes('/take-attendance')) return 'Take Attendance';
+    if (path.includes('/view-attendance')) return 'Past Sessions';
+    if (path.includes('/phones')) return 'Student Phones';
     if (path.includes('/reports')) return 'Reports';
     if (path.includes('/settings')) return 'Settings';
-    if (path.includes('/admin/faculty')) return 'Faculty Management';
-    if (path.includes('/admin/students')) return 'Student Management';
-    if (path.includes('/admin/subjects')) return 'Subject Management';
-    if (path.includes('/admin/timetable')) return 'Timetable Management';
+    if (path.includes('/admin/faculty')) return 'Faculty';
+    if (path.includes('/admin/students')) return 'Students';
+    if (path.includes('/admin/subjects')) return 'Subjects';
+    if (path.includes('/admin/timetable')) return 'Timetable';
     return 'Dashboard';
   };
 
@@ -163,165 +184,65 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             </div>
           )}
 
-          <Link
-            to="/dashboard"
-            title={isCollapsed ? "Dashboard" : ""}
-            className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-              isCollapsed ? 'justify-center px-0' : 'px-3'
-            } ${
-              location.pathname === '/dashboard'
-                ? 'bg-pvpsit-blue text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <LayoutDashboard className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-            {!isCollapsed && <span>Dashboard</span>}
-          </Link>
+          {([
+            ['/dashboard', 'Home', <LayoutDashboard key="i" className="w-5 h-5 shrink-0" />, 0],
+            ['/take-attendance', 'Take Attendance', <Play key="i" className="w-5 h-5 shrink-0" />, 0],
+            ['/phones', 'Student Phones', <Smartphone key="i" className="w-5 h-5 shrink-0" />, pendingPhones]
+          ] as const).map(([to, label, icon, badge]) => (
+            <Link
+              key={to}
+              to={to}
+              title={isCollapsed ? label : ''}
+              className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${isCollapsed ? 'justify-center px-0' : 'px-3'} ${location.pathname === to ? ITEM_ON : ITEM_OFF}`}
+            >
+              <span className={`relative ${isCollapsed ? '' : 'mr-3'}`}>
+                {icon}
+                {isCollapsed && <Badge n={badge} className="absolute -right-2 -top-2" />}
+              </span>
+              {!isCollapsed && <span className="flex-1">{label}</span>}
+              {!isCollapsed && <Badge n={badge} />}
+            </Link>
+          ))}
 
-          <Link
-            to="/regular-attendance"
-            title={isCollapsed ? "Regular Attendance" : ""}
-            className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-              isCollapsed ? 'justify-center px-0' : 'px-3'
-            } ${
-              location.pathname === '/regular-attendance'
-                ? 'bg-pvpsit-blue text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Calendar className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-            {!isCollapsed && <span>Regular Attendance</span>}
-          </Link>
-
-          <Link
-            to="/custom-attendance"
-            title={isCollapsed ? "Custom Attendance" : ""}
-            className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-              isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-              location.pathname === '/custom-attendance'
-                ? 'bg-pvpsit-blue text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Building className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-            {!isCollapsed && <span>Custom Attendance</span>}
-          </Link>
-
-          <Link
-            to="/view-attendance"
-            title={isCollapsed ? "View Attendance" : ""}
-            className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-              isCollapsed ? 'justify-center px-0' : 'px-3'
-            } ${
-              location.pathname === '/view-attendance'
-                ? 'bg-pvpsit-blue text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Eye className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-            {!isCollapsed && <span>View Attendance</span>}
-          </Link>
-
-          <Link
-            to="/reports"
-            title={isCollapsed ? "Reports" : ""}
-            className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-              isCollapsed ? 'justify-center px-0' : 'px-3'
-            } ${
-              location.pathname === '/reports'
-                ? 'bg-pvpsit-blue text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <ClipboardList className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-            {!isCollapsed && <span>Reports</span>}
-          </Link>
+          <div className="border-t border-slate-100 my-4"></div>
+          {!isCollapsed && <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2">Records</div>}
+          {([
+            ['/view-attendance', 'Past Sessions', <Eye key="i" className="w-5 h-5 shrink-0" />],
+            ['/reports', 'Reports', <ClipboardList key="i" className="w-5 h-5 shrink-0" />]
+          ] as const).map(([to, label, icon]) => (
+            <Link
+              key={to}
+              to={to}
+              title={isCollapsed ? label : ''}
+              className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${isCollapsed ? 'justify-center px-0' : 'px-3'} ${location.pathname === to ? ITEM_ON : ITEM_OFF}`}
+            >
+              <span className={isCollapsed ? '' : 'mr-3'}>{icon}</span>
+              {!isCollapsed && <span>{label}</span>}
+            </Link>
+          ))}
 
           {/* Admin Specific Links */}
           {user?.role === 'ADMIN' && (
             <>
               <div className="border-t border-slate-100 my-4"></div>
-              {!isCollapsed && (
-                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2">
-                  Master Administration
-                </div>
-              )}
-              
-              <Link
-                to="/admin/faculty"
-                title={isCollapsed ? "Faculty Management" : ""}
-                className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-                  location.pathname === '/admin/faculty'
-                    ? 'bg-pvpsit-blue text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <UserCheck className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-                {!isCollapsed && <span>Faculty Management</span>}
-              </Link>
-
-              <Link
-                to="/admin/students"
-                title={isCollapsed ? "Student Management" : ""}
-                className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-                  location.pathname === '/admin/students'
-                    ? 'bg-pvpsit-blue text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Users className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-                {!isCollapsed && <span>Student Management</span>}
-              </Link>
-
-              <Link
-                to="/admin/subjects"
-                title={isCollapsed ? "Subject Management" : ""}
-                className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-                  location.pathname === '/admin/subjects'
-                    ? 'bg-pvpsit-blue text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <BookOpen className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-                {!isCollapsed && <span>Subject Management</span>}
-              </Link>
-
-              <Link
-                to="/admin/timetable"
-                title={isCollapsed ? "Timetable Management" : ""}
-                className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-                  location.pathname === '/admin/timetable'
-                    ? 'bg-pvpsit-blue text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Calendar className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-                {!isCollapsed && <span>Timetable Management</span>}
-              </Link>
-
-              <Link
-                to="/settings"
-                title={isCollapsed ? "Settings" : ""}
-                className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${
-                  isCollapsed ? 'justify-center px-0' : 'px-3'
-                } ${
-                  location.pathname === '/settings'
-                    ? 'bg-pvpsit-blue text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Sliders className={`w-5 h-5 shrink-0 ${isCollapsed ? 'mr-0' : 'mr-3'}`} />
-                {!isCollapsed && <span>Settings</span>}
-              </Link>
+              {!isCollapsed && <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2">Admin</div>}
+              {([
+                ['/admin/faculty', 'Faculty', <UserCheck key="i" className="w-5 h-5 shrink-0" />],
+                ['/admin/students', 'Students', <Users key="i" className="w-5 h-5 shrink-0" />],
+                ['/admin/subjects', 'Subjects', <BookOpen key="i" className="w-5 h-5 shrink-0" />],
+                ['/admin/timetable', 'Timetable', <Calendar key="i" className="w-5 h-5 shrink-0" />],
+                ['/settings', 'Settings', <Sliders key="i" className="w-5 h-5 shrink-0" />]
+              ] as const).map(([to, label, icon]) => (
+                <Link
+                  key={to}
+                  to={to}
+                  title={isCollapsed ? label : ''}
+                  className={`flex items-center py-2.5 text-xs font-semibold rounded-lg transition-all ${isCollapsed ? 'justify-center px-0' : 'px-3'} ${location.pathname === to ? ITEM_ON : ITEM_OFF}`}
+                >
+                  <span className={isCollapsed ? '' : 'mr-3'}>{icon}</span>
+                  {!isCollapsed && <span>{label}</span>}
+                </Link>
+              ))}
             </>
           )}
         </nav>
@@ -368,7 +289,41 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           </div>
 
           {/* Right: page actions (e.g. End Session) + Clock Widget */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+            {running && !onTakeAttendance && (
+              <Link
+                to={`/take-attendance?type=${running.kind}`}
+                data-testid="running-pill"
+                title="Go back to scanning"
+                className="flex min-w-0 items-center gap-2 rounded-lg border border-green-300 bg-green-50 px-3 py-2 text-xs font-bold text-green-700 hover:bg-green-100"
+              >
+                <Radio className="h-4 w-4 shrink-0 animate-pulse" />
+                <span className="truncate max-w-[9rem] sm:max-w-[16rem]">
+                  <span className="hidden sm:inline">Running: </span>
+                  {running.title}
+                </span>
+              </Link>
+            )}
+            {!running && !onTakeAttendance && (
+              <Link
+                to="/take-attendance?type=class"
+                data-testid="start-class"
+                className="flex items-center gap-2 rounded-lg bg-pvpsit-success px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+              >
+                <Play className="h-4 w-4" />
+                <span className="hidden sm:inline">Start class</span>
+                <span className="sr-only sm:hidden">Start class</span>
+              </Link>
+            )}
+            <Link
+              to="/phones"
+              title="Student phones"
+              aria-label="Student phones"
+              className="relative hidden sm:flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100"
+            >
+              <Smartphone className="h-4 w-4" />
+              <Badge n={pendingPhones} className="absolute -right-2 -top-2" />
+            </Link>
             <div id="header-actions" className="flex items-center" />
             <div className="hidden md:flex items-center space-x-4 bg-slate-50 px-4 py-2 rounded-lg border border-pvpsit-border">
               <Clock className="w-4 h-4 text-pvpsit-blue" />
@@ -388,7 +343,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </header>
 
         {/* MAIN VIEWPORT BODY */}
-        <main className="flex-1 overflow-auto p-3 sm:p-5 lg:p-8" style={{ scrollbarGutter: 'stable' }}>
+        <main className={`flex-1 overflow-auto p-3 sm:p-5 lg:p-8 ${isWide ? '' : 'pb-20'}`} style={{ scrollbarGutter: 'stable' }}>
           {/* Pages that fill the screen on a laptop grow with their content on small screens, so the footer follows them */}
           <div className={isWide ? 'h-full' : '[&>*]:!h-auto'}>{children}</div>
           {!isWide && (
@@ -399,6 +354,30 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </main>
         {isWide && <Footer />}
       </div>
+
+      {/* On phones and tablets the main places sit at the bottom, within thumb reach */}
+      {!isWide && (
+        <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-pvpsit-border bg-pvpsit-card print:hidden">
+          {([
+            ['/dashboard', 'Home', <LayoutDashboard key="i" className="h-5 w-5" />, 0],
+            ['/take-attendance', 'Attendance', <Play key="i" className="h-5 w-5" />, 0],
+            ['/view-attendance', 'Records', <Eye key="i" className="h-5 w-5" />, 0],
+            ['/phones', 'Phones', <Smartphone key="i" className="h-5 w-5" />, pendingPhones]
+          ] as const).map(([to, label, icon, badge]) => (
+            <Link
+              key={to}
+              to={to}
+              className={`relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold ${location.pathname === to ? 'text-pvpsit-blue' : 'text-slate-500'}`}
+            >
+              <span className="relative">
+                {icon}
+                <Badge n={badge} className="absolute -right-3 -top-2" />
+              </span>
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
     </div>
   );
 };
