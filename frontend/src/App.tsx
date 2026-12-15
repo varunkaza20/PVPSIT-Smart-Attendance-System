@@ -5,22 +5,49 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { DashboardLayout } from './layouts/DashboardLayout';
 
-// Pages
+// The sign-in and landing pages load at once; every other page is fetched when it is first opened
 import { Login } from './pages/Login';
-import { Reports } from './pages/Reports';
-import { Settings } from './pages/Settings';
-import { Dashboard } from './pages/Dashboard';
-import { ViewAttendance } from './pages/ViewAttendance';
-import { Phones } from './pages/Phones';
-import { TakeAttendance } from './pages/TakeAttendance';
 import { Landing } from './pages/Landing';
-import { StudentPhone } from './pages/StudentPhone';
 
-// Admin CRUD Pages
-import { FacultyManagement } from './pages/admin/FacultyManagement';
-import { StudentManagement } from './pages/admin/StudentManagement';
-import { SubjectManagement } from './pages/admin/SubjectManagement';
-import { TimetableManagement } from './pages/admin/TimetableManagement';
+// After an update, a tab that was left open still asks for the old page files. Reload once to pick up the new ones.
+const page = <T extends Record<string, React.ComponentType<any>>>(load: () => Promise<T>, name: keyof T) =>
+  React.lazy(() =>
+    load().then(
+      (m) => {
+        try { sessionStorage.removeItem('page-reloaded'); } catch { /* storage may be blocked */ }
+        return { default: m[name] };
+      },
+      (err) => {
+        try {
+          if (!sessionStorage.getItem('page-reloaded')) {
+            sessionStorage.setItem('page-reloaded', '1');
+            window.location.reload();
+            return new Promise<never>(() => {});
+          }
+        } catch { /* fall through to the error screen */ }
+        throw err;
+      }
+    )
+  );
+
+const Reports = page(() => import('./pages/Reports'), 'Reports');
+const Settings = page(() => import('./pages/Settings'), 'Settings');
+const Dashboard = page(() => import('./pages/Dashboard'), 'Dashboard');
+const ViewAttendance = page(() => import('./pages/ViewAttendance'), 'ViewAttendance');
+const Phones = page(() => import('./pages/Phones'), 'Phones');
+const TakeAttendance = page(() => import('./pages/TakeAttendance'), 'TakeAttendance');
+const StudentPhone = page(() => import('./pages/StudentPhone'), 'StudentPhone');
+const FacultyManagement = page(() => import('./pages/admin/FacultyManagement'), 'FacultyManagement');
+const StudentManagement = page(() => import('./pages/admin/StudentManagement'), 'StudentManagement');
+const SubjectManagement = page(() => import('./pages/admin/SubjectManagement'), 'SubjectManagement');
+const TimetableManagement = page(() => import('./pages/admin/TimetableManagement'), 'TimetableManagement');
+const ElectiveGroups = page(() => import('./pages/admin/ElectiveGroups'), 'ElectiveGroups');
+
+const PageLoading: React.FC = () => (
+  <div className="flex items-center justify-center py-24" role="status" aria-label="Loading">
+    <div className="w-8 h-8 border-4 border-pvpsit-blue border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 // Private Route Guard
 const PrivateRoute: React.FC<{ children: React.ReactNode; allowedRoles?: ('ADMIN' | 'FACULTY')[] }> = ({
@@ -70,6 +97,7 @@ const App: React.FC = () => {
     <ErrorBoundary>
     <AuthProvider>
       <Router>
+        <React.Suspense fallback={<PageLoading />}>
         <Routes>
           {/* Public Login */}
           <Route path="/login" element={<Login />} />
@@ -162,6 +190,14 @@ const App: React.FC = () => {
             }
           />
           <Route
+            path="/admin/elective-groups"
+            element={
+              <PrivateRoute allowedRoles={['ADMIN']}>
+                <ElectiveGroups />
+              </PrivateRoute>
+            }
+          />
+          <Route
             path="/admin/timetable"
             element={
               <PrivateRoute allowedRoles={['ADMIN']}>
@@ -173,6 +209,7 @@ const App: React.FC = () => {
           {/* Catch All Redirect */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </React.Suspense>
       </Router>
       <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
     </AuthProvider>

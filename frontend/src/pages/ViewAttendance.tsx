@@ -4,7 +4,6 @@ import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import { useAuth } from '../contexts/AuthContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { 
@@ -23,59 +22,8 @@ import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { ExportDialog } from '../components/ExportDialog';
 import { MoreFiltersButton } from '../components/MoreFiltersButton';
 import { SessionTable } from '../components/view/SessionTable';
-import { reportService } from '../services/reportService';
-
-interface IFaculty {
-  _id: string;
-  fullName: string;
-  employeeId: string;
-}
-
-interface ISubject {
-  _id: string;
-  subjectName: string;
-  shortName: string;
-}
-
-interface IScan {
-  action: 'IN' | 'OUT';
-  timestamp: string;
-  method?: 'CARD' | 'PHONE' | 'MANUAL';
-}
-
-interface IAttendanceRecord {
-  studentId: string;
-  rollNumber: string;
-  studentName: string;
-  status: 'PRESENT' | 'ABSENT' | 'AWAY';
-  scans: IScan[];
-  totalAwayMinutes: number;
-  section?: string; // dynamically resolved section
-}
-
-interface IAttendanceSession {
-  _id: string;
-  sessionCode: string;
-  facultyId: IFaculty;
-  subjectId?: ISubject; // optional to accommodate custom sessions
-  sessionTitle?: string; // for custom sessions
-  description?: string; // for custom sessions
-  venue?: string; // for custom sessions
-  laboratoryId?: { _id: string; laboratoryName: string };
-  academicYear?: string;
-  year?: number;
-  semester?: number;
-  section?: string;
-  sessionDate: string;
-  startTime: string;
-  endTime?: string;
-  totalStudents: number;
-  sessionStatus: 'ACTIVE' | 'ENDING' | 'COMPLETED';
-  attendance: IAttendanceRecord[];
-  presentCount?: number; // returned by aggregation summary
-  attendancePercentage?: number; // returned by aggregation summary
-  eventDate?: string; // for custom sessions
-}
+import { exportSessionToExcel, exportSessionToPDF } from '../utils/sessionExport';
+import type { IFaculty, IAttendanceRecord, IAttendanceSession } from '../types/attendance';
 
 export const ViewAttendance: React.FC = () => {
   const { user } = useAuth();
@@ -419,145 +367,19 @@ export const ViewAttendance: React.FC = () => {
   const handleExportClick = (kind: 'excel' | 'pdf') => {
     if (!selectedSession) return;
     if (labelFilter.options.length) setExportKind(kind);
-    else if (kind === 'excel') exportToExcel(selectedSession, []);
-    else exportToPDF(selectedSession, []);
+    else if (kind === 'excel') exportSessionToExcel(selectedSession, getReportData(selectedSession, []), activeTab === 'custom').catch(() => toast.error('Could not create the spreadsheet. Check your connection and try again.'));
+    else exportSessionToPDF(selectedSession, getReportData(selectedSession, []), activeTab === 'custom');
   };
 
   const handleExportConfirm = (labels: string[]) => {
     if (!selectedSession) return;
-    if (exportKind === 'excel') exportToExcel(selectedSession, labels);
-    else exportToPDF(selectedSession, labels);
+    if (exportKind === 'excel') exportSessionToExcel(selectedSession, getReportData(selectedSession, labels), activeTab === 'custom').catch(() => toast.error('Could not create the spreadsheet. Check your connection and try again.'));
+    else exportSessionToPDF(selectedSession, getReportData(selectedSession, labels), activeTab === 'custom');
     setExportKind(null);
   };
 
   // Export to Excel sheet
-  const exportToExcel = (session: IAttendanceSession, labels: string[]) => {
-    const report = getReportData(session, labels);
-    const { presentCount, absentCount, pct } = report;
-    const filterRows = report.note ? [['Filter', report.note]] : [];
-
-    // Build worksheet metadata
-    const metadata = activeTab === 'custom'
-      ? [
-          ['PVPSIT Smart Attendance Custom Session Report'],
-          ['Session Code', session.sessionCode],
-          ['Title', session.sessionTitle || 'N/A'],
-          ['Description', session.description || 'N/A'],
-          ['Faculty', session.facultyId.fullName],
-          ['Venue', session.venue || 'N/A'],
-          ['Session Date', new Date(session.startTime).toDateString()],
-          ['Start Time', new Date(session.startTime).toLocaleTimeString()],
-          ...filterRows,
-          ['Total Students', report.total],
-          ['Present count', presentCount],
-          ['Absent count', absentCount],
-          ['Attendance Rate', `${pct}%`],
-          ['Generated On', new Date().toLocaleString()],
-          []
-        ]
-      : [
-          ['PVPSIT Smart Attendance Session Report'],
-          ['Session Code', session.sessionCode],
-          ['Subject', `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`],
-          ['Faculty', session.facultyId.fullName],
-          ['Section', `Section ${session.section}`],
-          ['Laboratory', session.laboratoryId?.laboratoryName || 'Theory Lecture Room'],
-          ['Session Date', new Date(session.startTime).toDateString()],
-          ['Start Time', new Date(session.startTime).toLocaleTimeString()],
-          ...filterRows,
-          ['Total Students', report.total],
-          ['Present count', presentCount],
-          ['Absent count', absentCount],
-          ['Attendance Rate', `${pct}%`],
-          ['Generated On', new Date().toLocaleString()],
-          []
-        ];
-
-    // Build students roster list
-    const labelHeader = report.showLabels ? ['Labels'] : [];
-    const headers = [['Roll Number', 'Student Name', ...labelHeader, 'Section', 'Status', 'Away Duration (mins)', 'Scans Count']];
-    const rows = report.records.map(r => [
-      r.rollNumber,
-      r.studentName,
-      ...(report.showLabels ? [report.labelsOf(r.rollNumber)] : []),
-      r.section || 'N/A',
-      r.status,
-      r.totalAwayMinutes,
-      r.scans.length
-    ]);
-
-    const worksheet = XLSX.utils.aoa_to_sheet([...metadata, ...headers, ...rows]);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Session');
-
-    XLSX.writeFile(workbook, `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.xlsx`);
-    toast.success('Spreadsheet generated and downloaded!');
-  };
-
   // Export to PDF: the server builds the file and the browser downloads it
-  const exportToPDF = async (session: IAttendanceSession, labels: string[]) => {
-    const report = getReportData(session, labels);
-    const time = (value: string) => new Date(value).toLocaleTimeString();
-    const about = activeTab === 'custom'
-      ? [
-          ['Title', session.sessionTitle || 'N/A'],
-          ['Description', session.description || 'N/A'],
-          ['Faculty', session.facultyId.fullName],
-          ['Venue', session.venue || 'N/A']
-        ]
-      : [
-          ['Subject', `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`],
-          ['Faculty', session.facultyId.fullName],
-          ['Class Section', session.section || 'N/A'],
-          ['Venue', session.laboratoryId?.laboratoryName || 'Theory Room']
-        ];
-    const details = [
-      ['Session Code', session.sessionCode],
-      ...about,
-      ['Date', new Date(session.startTime).toDateString()],
-      ['Time', `${time(session.startTime)} - ${session.endTime ? time(session.endTime) : 'N/A'}`],
-      ['Total Students', report.total],
-      ['Present', report.presentCount],
-      ['Absent', report.absentCount],
-      ['Attendance Percentage', `${report.pct}%`]
-    ];
-
-    const waiting = toast.loading('Preparing PDF...');
-    try {
-      const { blob } = await reportService.export('pdf', {
-        reportType: `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}`,
-        title: 'Attendance Session Report',
-        filters: report.note ? [{ label: 'Students', value: report.note }] : [],
-        charts: [],
-        tables: [
-          { title: 'Session Details', columns: ['Detail', 'Value'], rows: details },
-          {
-            title: 'Students',
-            columns: ['Roll Number', 'Student Name', ...(report.showLabels ? ['Labels'] : []), 'Section', 'Status', 'Away Minutes', 'Total Scans'],
-            rows: report.records.map((r) => [
-              r.rollNumber,
-              r.studentName,
-              ...(report.showLabels ? [report.labelsOf(r.rollNumber)] : []),
-              r.section || session.section || 'N/A',
-              r.status,
-              r.totalAwayMinutes,
-              r.scans.length
-            ])
-          }
-        ]
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.pdf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success('PDF downloaded!', { id: waiting });
-    } catch {
-      toast.error('Could not create the PDF.', { id: waiting });
-    }
-  };
-
   const handleFilterUpdate = (updater: (prev: any) => any) => {
     setSelectedSession(null);
     setSelectedStudentHistory(null);

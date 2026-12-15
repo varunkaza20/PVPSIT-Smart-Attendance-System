@@ -3,6 +3,7 @@ import multer from 'multer';
 import { AdminController } from '../controllers/AdminController';
 import { BlockListController } from '../controllers/BlockListController';
 import { LabelController } from '../controllers/LabelController';
+import { ElectiveGroupController } from '../controllers/ElectiveGroupController';
 import { TermController } from '../controllers/TermController';
 import { authenticateJWT, authorizeAdmin } from '../middlewares/authMiddleware';
 import { validateFields } from '../middlewares/validationMiddleware';
@@ -11,6 +12,7 @@ const router = Router();
 const controller = new AdminController();
 const blockList = new BlockListController();
 const term = new TermController();
+const electives = new ElectiveGroupController();
 const labels = new LabelController();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
@@ -63,6 +65,12 @@ router.get('/laboratories', controller.getLaboratories);
 router.post('/laboratories', validateFields(['laboratoryCode', 'laboratoryName', 'building', 'floor', 'capacity']), controller.createLaboratory);
 router.put('/laboratories/:id', controller.updateLaboratory);
 router.delete('/laboratories/:id', controller.deleteLaboratory);
+
+// Elective groups (who chose which Professional / Open Elective)
+router.get('/elective-groups', electives.list);
+router.post('/elective-groups', electives.create);
+router.put('/elective-groups/:id', electives.update);
+router.delete('/elective-groups/:id', electives.remove);
 
 // Timetable Management
 router.get('/timetable', controller.getTimetable);

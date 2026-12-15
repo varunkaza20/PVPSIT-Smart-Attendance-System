@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import * as XLSX from 'xlsx';
 import type { Socket } from 'socket.io-client';
 import { connectLive } from '../utils/liveSocket';
 import { ScannerInput } from '../components/ScannerInput';
@@ -242,7 +241,8 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
     const file = e.target.files[0];
     const reader = new FileReader();
 
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
+      const XLSX = await import('xlsx');
       const data = new Uint8Array(event.target?.result as ArrayBuffer);
       const workbook = XLSX.read(data, { type: 'array' });
       const sheetName = workbook.SheetNames[0];

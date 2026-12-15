@@ -40,9 +40,11 @@ const StudentSchema = new Schema<IStudent>(
 );
 
 // Auto-derive fullName on save
-StudentSchema.pre<IStudent>('save', function (next) {
+StudentSchema.pre('save', function () {
   this.fullName = `${this.firstName} ${this.lastName}`.trim();
-  next();
 });
+
+// Class lists are looked up by year, section and active status
+StudentSchema.index({ year: 1, section: 1, isActive: 1 });
 
 export const Student = model<IStudent>('Student', StudentSchema);

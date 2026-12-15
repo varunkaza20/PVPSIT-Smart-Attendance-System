@@ -2,6 +2,7 @@ import { Timetable } from '../models/Timetable';
 import { User } from '../models/User';
 import { Subject } from '../models/Subject';
 import { Laboratory } from '../models/Laboratory';
+import { ElectiveGroup } from '../models/ElectiveGroup';
 import { badRequest, readNumber, readText } from '../utils/input';
 
 const TIME = /^([01]?\d|2[0-3]):[0-5]\d$/;
@@ -35,6 +36,12 @@ export const readTimetableSlot = async (input: any, existing?: any) => {
   if (!(await User.exists({ _id: slot.facultyId || null, isActive: true }))) throw badRequest('Choose an active faculty member.');
   if (!(await Subject.exists({ _id: slot.subjectId || null, isActive: true }))) throw badRequest('Choose an active subject.');
   if (slot.laboratoryId && !(await Laboratory.exists({ _id: slot.laboratoryId }))) throw badRequest('That laboratory does not exist.');
+
+  // An elective group's classes always carry the group's subject and teacher
+  const group = await ElectiveGroup.findOne({ name: slot.section, academicYear: slot.academicYear, year: slot.year, semester: slot.semester }).lean();
+  if (group && (String(group.subjectId) !== slot.subjectId || String(group.facultyId) !== slot.facultyId)) {
+    throw badRequest(`The elective group ${group.name} has its own subject and teacher. Use those.`);
+  }
 
   const { duration, laboratoryId, ...identity } = slot;
   const twin = await Timetable.findOne({ ...identity, isActive: true }).select('_id').lean();

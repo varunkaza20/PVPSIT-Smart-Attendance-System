@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
@@ -10,9 +9,19 @@ export const Login: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const { register, handleSubmit, formState: { errors } } = useForm();
+  const [form, setForm] = useState({ employeeId: '', password: '' });
+  const [errors, setErrors] = useState<{ employeeId?: string; password?: string }>({});
 
-  const onSubmit = async (data: any) => {
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return; // a double click must not send two sign-ins
+    const found = {
+      employeeId: form.employeeId.trim() ? undefined : 'Employee ID is required.',
+      password: form.password ? undefined : 'Password is required.'
+    };
+    setErrors(found);
+    if (found.employeeId || found.password) return;
+    const data = form;
     setLoading(true);
     try {
       const response = await axios.post('/api/auth/login', {
@@ -59,7 +68,7 @@ export const Login: React.FC = () => {
         </div>
 
         {/* LOGIN FORM */}
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={onSubmit} noValidate className="space-y-6">
           <div>
             <label className="block text-sm font-semibold text-pvpsit-dark mb-2" htmlFor="employeeId">
               Employee ID
@@ -71,11 +80,12 @@ export const Login: React.FC = () => {
                 errors.employeeId ? 'border-pvpsit-danger' : 'border-pvpsit-border'
               }`}
               placeholder="e.g. FAC001 / ADMIN001"
-              {...register('employeeId', { required: 'Employee ID is required.' })}
+              value={form.employeeId}
+              onChange={(e) => setForm({ ...form, employeeId: e.target.value })}
             />
             {errors.employeeId && (
               <p className="text-xs text-pvpsit-danger mt-1">
-                {String(errors.employeeId.message)}
+                {errors.employeeId}
               </p>
             )}
           </div>
@@ -91,11 +101,12 @@ export const Login: React.FC = () => {
                 errors.password ? 'border-pvpsit-danger' : 'border-pvpsit-border'
               }`}
               placeholder="••••••••"
-              {...register('password', { required: 'Password is required.' })}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
             />
             {errors.password && (
               <p className="text-xs text-pvpsit-danger mt-1">
-                {String(errors.password.message)}
+                {errors.password}
               </p>
             )}
           </div>

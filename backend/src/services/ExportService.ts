@@ -2,11 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable'; // patches the jsPDF prototype
+import autoTable from 'jspdf-autotable';
 import { CustomError } from '../middlewares/errorMiddleware';
 
 interface jsPDFWithAutoTable extends jsPDF {
-  autoTable: (options: any) => void;
   lastAutoTable?: { finalY: number };
 }
 
@@ -256,7 +255,7 @@ export class ExportService {
         doc.text(table.title, margin, y + 2);
         y += 5;
       }
-      doc.autoTable({
+      autoTable(doc, {
         startY: y,
         head: [table.columns],
         body: table.rows,

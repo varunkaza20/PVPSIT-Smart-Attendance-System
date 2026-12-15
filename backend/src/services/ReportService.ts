@@ -38,7 +38,7 @@ const TOTAL_COUNT = { $size: { $ifNull: ['$attendance', []] } };
 /** Per-student totals for a set of sessions. `matchStage` selects the sessions. */
 /** Only what the totals need, so sorting a whole semester stays small. */
 const STUDENT_FIELDS = {
-  section: 1, 'attendance.rollNumber': 1, 'attendance.studentName': 1,
+  section: 1, 'attendance.section': 1, 'attendance.rollNumber': 1, 'attendance.studentName': 1,
   'attendance.status': 1, 'attendance.finalDecision': 1, 'attendance.totalAwayMinutes': 1
 };
 
@@ -51,7 +51,8 @@ const studentTotalsPipeline = (matchStage: any, dateField: 'startTime' | 'eventD
     $group: {
       _id: '$attendance.rollNumber',
       studentName: { $last: '$attendance.studentName' },
-      section: { $last: '$section' },
+      // an elective's records carry the student's own section
+      section: { $last: { $ifNull: ['$attendance.section', '$section'] } },
       classes: { $sum: 1 },
       present: {
         $sum: { $cond: [{ $eq: [{ $ifNull: ['$attendance.finalDecision', '$attendance.status'] }, 'PRESENT'] }, 1, 0] }
@@ -322,7 +323,8 @@ export class ReportService {
     if (academicYear) match.academicYear = academicYear;
     if (year) match.year = year;
     if (semester) match.semester = semester;
-    if (section) match.section = section;
+    // A section also counts the electives its students sit in, so those are judged by each student's own section
+    if (section) match.$or = [{ section }, { electiveGroupId: { $exists: true } }];
     if (subjectId) match.subjectId = subjectId;
 
     const agg = await AttendanceSession.aggregate([
@@ -330,11 +332,12 @@ export class ReportService {
       { $project: { ...STUDENT_FIELDS, startTime: 1 } },
       { $sort: { startTime: 1 } }, // so $last below means "most recent"
       { $unwind: '$attendance' },
+      ...(section ? [{ $match: { $expr: { $or: [{ $eq: [{ $ifNull: ['$attendance.section', '$section'] }, section] }, { $eq: ['$section', section] }] } } }] : []),
       {
         $group: {
           _id: '$attendance.rollNumber',
           studentName: { $last: '$attendance.studentName' },
-          section: { $last: '$section' },
+          section: { $last: { $ifNull: ['$attendance.section', '$section'] } },
           totalClasses: { $sum: 1 },
           presentCount: {
             $sum: { $cond: [{ $eq: [{ $ifNull: ['$attendance.finalDecision', '$attendance.status'] }, 'PRESENT'] }, 1, 0] }

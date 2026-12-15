@@ -36,9 +36,8 @@ const UserSchema = new Schema<IUser>(
 );
 
 // Auto-derive fullName on save
-UserSchema.pre<IUser>('save', function (next) {
+UserSchema.pre('save', function () {
   this.fullName = `${this.firstName} ${this.lastName}`.trim();
-  next();
 });
 
 export const User = model<IUser>('User', UserSchema);

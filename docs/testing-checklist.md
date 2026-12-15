@@ -103,3 +103,14 @@ Take Attendance > A class. Your class for the moment is already chosen (use "Cho
 
 Press Ctrl+C. `npm start` brings back your real data (sign in again).
 `npm run test-mode` returns to the test data; add `-- --fresh` to start the test over.
+
+## Elective groups (Professional and Open Electives)
+
+| # | Do this | Expect |
+|---|---|---|
+| 43 | Admin: Electives > New group. Name `PE1-AI`, year, subject, teacher, paste roll numbers | The group appears with the number of students |
+| 44 | Enter a roll number that is not a student of that year | The message names it and nothing is saved |
+| 45 | Admin: Timetable > choose `PE1-AI` in the section list > click a period | Subject and teacher are fixed to the group |
+| 46 | Faculty: Take Attendance | The class shows as "Elective PE1-AI" |
+| 47 | Start it | Only the group's students are listed, whatever their section |
+| 48 | After the class, open Reports > Defaulters | Each student's percentage counts the elective together with the section classes |

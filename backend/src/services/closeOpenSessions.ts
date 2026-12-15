@@ -4,7 +4,7 @@ import { AttendanceService } from './AttendanceService';
 import { CustomAttendanceService } from './CustomAttendanceService';
 
 export const closeOpenSessions = async (facultyId: string): Promise<void> => {
-  const open = { facultyId, sessionStatus: { $in: ['ACTIVE', 'ENDING'] } };
+  const open: any = { facultyId, sessionStatus: { $in: ['ACTIVE', 'ENDING'] } };
   const regular = new AttendanceService();
   const custom = new CustomAttendanceService();
   for (const s of await AttendanceSession.find(open).select('_id')) await regular.finalizeSession(String(s._id), []);

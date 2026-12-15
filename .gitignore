@@ -143,3 +143,6 @@ backend/backups/
 # Salesforce tooling folders (not part of this project)
 .sf/
 .sfdx/
+
+# Section-wise student sheets (personal data)
+Section_Wise_Student_Sheets/

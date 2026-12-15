@@ -17,6 +17,8 @@ export interface IAttendanceRecord {
   finalDecision?: 'PRESENT' | 'ABSENT';
   /** Set when a scan by this student was refused (defaulter / block list): faculty decides at session end */
   blockedReason?: 'DEFAULTER' | 'BLOCKLIST';
+  /** The student's own section, kept for elective classes whose roster mixes sections */
+  section?: string;
 }
 
 export interface IAttendanceSession extends Document {
@@ -37,6 +39,8 @@ export interface IAttendanceSession extends Document {
   sessionStatus: 'ACTIVE' | 'ENDING' | 'COMPLETED';
   /** Which scans the session accepts: ID cards, phone QR codes, or both */
   scanMode: 'BOTH' | 'CARD' | 'PHONE';
+  /** Set when the class is an elective: its roster is the group's students, not a section */
+  electiveGroupId?: Types.ObjectId;
   attendance: IAttendanceRecord[];
   
   editedBy?: Types.ObjectId;
@@ -68,7 +72,8 @@ const AttendanceRecordSchema = new Schema<IAttendanceRecord>({
   scans: [ScanSchema],
   totalAwayMinutes: { type: Number, default: 0 },
   finalDecision: { type: String, enum: ['PRESENT', 'ABSENT'] },
-  blockedReason: { type: String, enum: ['DEFAULTER', 'BLOCKLIST'] }
+  blockedReason: { type: String, enum: ['DEFAULTER', 'BLOCKLIST'] },
+  section: { type: String }
 }, { _id: false });
 
 const AttendanceSessionSchema = new Schema<IAttendanceSession>(
@@ -111,6 +116,7 @@ const AttendanceSessionSchema = new Schema<IAttendanceSession>(
       default: 'ACTIVE',
       index: true
     },
+    electiveGroupId: { type: Schema.Types.ObjectId, ref: 'ElectiveGroup' },
     attendance: [AttendanceRecordSchema],
     editedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     editedAt: { type: Date },

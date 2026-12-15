@@ -87,6 +87,22 @@ export const TimetableManagement: React.FC = () => {
     section: 'S1'
   });
   const { term } = useCurrentTerm();
+  // Elective groups of the chosen year and term: each one is a "section" of its own
+  const [groups, setGroups] = useState<{ _id: string; name: string; subject: { _id: string }; faculty: { _id: string } }[]>([]);
+  useEffect(() => {
+    let live = true;
+    axios
+      .get('/api/admin/elective-groups', { params: { year: filters.year, semester: filters.semester, academicYear: filters.academicYear } })
+      .then((res) => {
+        if (!live) return;
+        const list = res.data.data || [];
+        setGroups(list);
+        setFilters((prev) => (/^S\d+$/.test(prev.section) || list.some((g: any) => g.name === prev.section) ? prev : { ...prev, section: 'S1' }));
+      })
+      .catch(() => live && setGroups([]));
+    return () => { live = false; };
+  }, [filters.year, filters.semester, filters.academicYear]);
+  const activeGroup = groups.find((g) => g.name === filters.section);
   useEffect(() => {
     if (term) setFilters((prev) => ({ ...prev, academicYear: term.academicYear, semester: term.semester }));
   }, [term]);
@@ -161,8 +177,8 @@ export const TimetableManagement: React.FC = () => {
   const handleOpenCell = (dayId: number, slotId: number) => {
     setTargetCell({ dayId, slotId });
     setFormData({
-      facultyId: faculties[0]?._id || '',
-      subjectId: subjects[0]?._id || '',
+      facultyId: activeGroup?.faculty?._id || faculties[0]?._id || '',
+      subjectId: activeGroup?.subject?._id || subjects[0]?._id || '',
       laboratoryId: '',
       startSlotId: slotId,
       endSlotId: slotId
@@ -323,6 +339,13 @@ export const TimetableManagement: React.FC = () => {
               <option value="S2">Section 2</option>
               <option value="S3">Section 3</option>
               <option value="S4">Section 4</option>
+              {groups.length > 0 && (
+                <optgroup label="Electives">
+                  {groups.map((g) => (
+                    <option key={g._id} value={g.name}>{g.name}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         </div>
@@ -472,7 +495,7 @@ export const TimetableManagement: React.FC = () => {
                     type="text"
                     disabled
                     className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-100 font-semibold"
-                    value={`Year ${filters.year} Sem ${filters.semester} - Section ${filters.section}`}
+                    value={`Year ${filters.year} Sem ${filters.semester} - ${activeGroup ? `Elective ${filters.section}` : `Section ${filters.section}`}`}
                   />
                 </div>
                 <div>
@@ -490,7 +513,8 @@ export const TimetableManagement: React.FC = () => {
                 <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Select Subject *</label>
                 <select
                   required
-                  className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                  disabled={!!activeGroup}
+                  className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none disabled:bg-slate-100"
                   value={formData.subjectId}
                   onChange={(e) => setFormData({ ...formData, subjectId: e.target.value })}
                 >
@@ -509,7 +533,8 @@ export const TimetableManagement: React.FC = () => {
                   <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Assigned Faculty Member *</label>
                   <select
                     required
-                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                    disabled={!!activeGroup}
+                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none disabled:bg-slate-100"
                     value={formData.facultyId}
                     onChange={(e) => setFormData({ ...formData, facultyId: e.target.value })}
                   >

@@ -116,7 +116,7 @@ const ClassCard: React.FC<{ slot: ITimetable; selected?: boolean; badge?: string
       <div className="min-w-0">
         <div className="text-sm font-bold text-pvpsit-dark">{slot.subjectId.subjectName}</div>
         <div className="mt-0.5 text-xs font-semibold text-slate-500">
-          {slot.startTime} - {slot.endTime} | {/^S\d+$/.test(slot.section) ? `Section ${slot.section.slice(1)}` : slot.section} | {slot.laboratoryId ? slot.laboratoryId.laboratoryName : 'Theory'}
+          {slot.startTime} - {slot.endTime} | {/^S\d+$/.test(slot.section) ? `Section ${slot.section.slice(1)}` : `Elective ${slot.section}`} | {slot.laboratoryId ? slot.laboratoryId.laboratoryName : 'Theory'}
         </div>
         {slot.facultyId?.fullName && <div className="mt-0.5 text-[11px] text-slate-400">{slot.facultyId.fullName}</div>}
       </div>

@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   Calendar,
   Users,
+  Layers,
   BookOpen,
   ClipboardList,
   Sliders,
@@ -117,6 +118,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     if (path.includes('/admin/faculty')) return 'Faculty';
     if (path.includes('/admin/students')) return 'Students';
     if (path.includes('/admin/subjects')) return 'Subjects';
+    if (path.includes('/admin/elective-groups')) return 'Elective groups';
     if (path.includes('/admin/timetable')) return 'Timetable';
     return 'Dashboard';
   };
@@ -230,6 +232,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 ['/admin/faculty', 'Faculty', <UserCheck key="i" className="w-5 h-5 shrink-0" />],
                 ['/admin/students', 'Students', <Users key="i" className="w-5 h-5 shrink-0" />],
                 ['/admin/subjects', 'Subjects', <BookOpen key="i" className="w-5 h-5 shrink-0" />],
+                ['/admin/elective-groups', 'Electives', <Layers key="i" className="w-5 h-5 shrink-0" />],
                 ['/admin/timetable', 'Timetable', <Calendar key="i" className="w-5 h-5 shrink-0" />],
                 ['/settings', 'Settings', <Sliders key="i" className="w-5 h-5 shrink-0" />]
               ] as const).map(([to, label, icon]) => (

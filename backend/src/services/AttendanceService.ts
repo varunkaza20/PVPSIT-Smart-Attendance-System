@@ -11,6 +11,8 @@ import { buildReviewList, markBlockedAttempt } from '../utils/sessionReview';
 import { getAutoEndTime } from '../utils/sessionDeadline';
 import { academicYearFromDate } from '../utils/term';
 import { TermService } from './TermService';
+import { ElectiveGroupService } from './ElectiveGroupService';
+import { Student } from '../models/Student';
 import { withLock, withSessionLock } from '../utils/keyedLock';
 import { badRequest, escapeRegex, readRollNumber, textParams } from '../utils/input';
 import { readListOptions } from '../utils/listOptions';
@@ -96,10 +98,15 @@ export class AttendanceService {
       throw err;
     }
 
-    // Load active students for this year, section (and semester, once the term is set)
-    const students = await this.studentRepo.findBySection(year, section, term?.semester);
+    // An elective is taken with the students who chose it; any other class with its section
+    const group = await new ElectiveGroupService().findForSlot(timetable);
+    const students = group
+      ? await Student.find({ rollNumber: { $in: group.rollNumbers }, isActive: true, year }).sort({ rollNumber: 1 })
+      : await this.studentRepo.findBySection(year, section, term?.semester);
     if (students.length === 0) {
-      const err: CustomError = new Error(`No active students found in Year ${year}, Sem ${semester}, Sec ${section}.`);
+      const err: CustomError = new Error(group
+        ? `No active students found in the elective group ${group.name}.`
+        : `No active students found in Year ${year}, Sem ${semester}, Sec ${section}.`);
       err.statusCode = 404;
       throw err;
     }
@@ -111,7 +118,8 @@ export class AttendanceService {
       studentName: student.fullName,
       status: 'ABSENT',
       scans: [],
-      totalAwayMinutes: 0
+      totalAwayMinutes: 0,
+      ...(group ? { section: student.section } : {})
     }));
 
     const sessionCode = await this.generateSessionCode();
@@ -135,6 +143,7 @@ export class AttendanceService {
       startTime: new Date(),
       sessionStatus: 'ACTIVE',
       scanMode: await modeForNewSession(scanMode),
+      ...(group ? { electiveGroupId: group._id as any } : {}),
       attendance: attendanceRecords
     });
 
