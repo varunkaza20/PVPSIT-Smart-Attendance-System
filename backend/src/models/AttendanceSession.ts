@@ -27,6 +27,7 @@ export interface IAttendanceSession extends Document {
   facultyId: Types.ObjectId;
   subjectId: Types.ObjectId;
   laboratoryId?: Types.ObjectId;
+  venue?: string;
   timetableId?: Types.ObjectId;
   academicYear: string;
   year: number;
@@ -83,6 +84,7 @@ const AttendanceSessionSchema = new Schema<IAttendanceSession>(
     facultyId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true, index: true },
     laboratoryId: { type: Schema.Types.ObjectId, ref: 'Laboratory' },
+    venue: { type: String, trim: true, maxlength: 80 },
     timetableId: { type: Schema.Types.ObjectId, ref: 'Timetable' },
     academicYear: { 
       type: String, 

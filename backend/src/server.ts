@@ -22,6 +22,7 @@ import authRoutes from './routes/auth';
 import adminRoutes from './routes/admin';
 import attendanceRoutes from './routes/attendance';
 import customAttendanceRoutes from './routes/customAttendance';
+import workshopRoutes from './routes/workshops';
 import reportRoutes from './routes/reports';
 import settingsRoutes from './routes/settings';
 import labelRoutes from './routes/labels';
@@ -35,6 +36,8 @@ import { ReportController } from './controllers/ReportController';
 import { authenticateJWT } from './middlewares/authMiddleware';
 import { AttendanceService } from './services/AttendanceService';
 import { TermService } from './services/TermService';
+import { backfillSessionCodes } from './services/sessionCodes';
+import { backfillCourseTypes } from './services/courseTypes';
 
 const app = express();
 // Phones can only create their keys on a secure (https) page. Set both files in backend/.env to serve https.
@@ -51,6 +54,8 @@ assertSecurityConfig();
 
 // Connect to MongoDB, then finish any term change that a restart interrupted
 connectDB()
+  .then(() => backfillCourseTypes().catch((err) => console.error('[subjects] Could not set course types:', err)))
+  .then(() => backfillSessionCodes().catch((err) => console.error('[sessions] Could not rename older session IDs:', err)))
   .then(() => new TermService().recover())
   .catch((err) => console.error('[term] Could not finish an interrupted term change:', err));
 
@@ -105,6 +110,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/custom-attendance', customAttendanceRoutes);
+app.use('/api/workshops', workshopRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/faculty', facultyRoutes);

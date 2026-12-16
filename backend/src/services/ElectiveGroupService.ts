@@ -1,14 +1,11 @@
 import { ElectiveGroup, IElectiveGroup } from '../models/ElectiveGroup';
 import { Student } from '../models/Student';
 import { Subject } from '../models/Subject';
-import { User } from '../models/User';
 import { Timetable } from '../models/Timetable';
 import { AttendanceSession } from '../models/AttendanceSession';
 import { TermService } from './TermService';
-import { badRequest, readNumber, readText } from '../utils/input';
+import { badRequest } from '../utils/input';
 import { withLock } from '../utils/keyedLock';
-
-const NAME = /^[A-Z0-9][A-Z0-9 _-]{0,19}$/;
 
 /** Roll numbers from a list or pasted text: capitals, no repeats. */
 export const cleanRolls = (input: unknown): string[] => {
@@ -31,7 +28,7 @@ export class ElectiveGroupService {
     return term;
   }
 
-  /** Groups of the current term (or of the given one), with the subject, faculty and headcount. */
+  /** Groups of the current term (or of the given one), with the subject and headcount. */
   async list(filters: { year?: number; academicYear?: string; semester?: number } = {}) {
     const term = await this.termService.getCurrentTerm();
     const query: any = {};
@@ -42,7 +39,6 @@ export class ElectiveGroupService {
     if (filters.year) query.year = filters.year;
     const groups = await ElectiveGroup.find(query)
       .populate('subjectId', 'subjectName shortName subjectCode')
-      .populate('facultyId', 'firstName lastName employeeId')
       .sort({ year: 1, name: 1 })
       .lean();
     return groups.map((g: any) => ({
@@ -52,7 +48,6 @@ export class ElectiveGroupService {
       semester: g.semester,
       academicYear: g.academicYear,
       subject: g.subjectId,
-      faculty: g.facultyId,
       rollNumbers: g.rollNumbers,
       count: g.rollNumbers.length
     }));
@@ -71,64 +66,67 @@ export class ElectiveGroupService {
     }
   }
 
-  private async checkPeople(subjectId: unknown, facultyId: unknown) {
-    const subject = await Subject.findOne({ _id: String(subjectId || ''), isActive: true }).select('_id').lean();
-    if (!subject) throw badRequest('Choose an active subject.');
-    const faculty = await User.findOne({ _id: String(facultyId || ''), isActive: true, role: 'FACULTY' }).select('_id').lean();
-    if (!faculty) throw badRequest('Choose an active faculty member.');
+  /** A group name from the subject's short name, kept unique within the term and year. */
+  private async freeName(shortName: string, term: { academicYear: string; semester: number }, year: number): Promise<string> {
+    let base = shortName.toUpperCase().replace(/[^A-Z0-9 _-]+/g, '-').replace(/\s+/g, ' ').replace(/^[^A-Z0-9]+/, '').trim().slice(0, 18);
+    if (!base || /^S\d+$/.test(base)) base = `EL-${base || 'GROUP'}`.slice(0, 18);
+    for (let n = 1; n < 100; n++) {
+      const name = n === 1 ? base : `${base}-${n}`;
+      if (!(await ElectiveGroup.exists({ academicYear: term.academicYear, semester: term.semester, year, name }))) return name;
+    }
+    throw badRequest('Could not find a free group name.');
   }
 
-  create(body: any): Promise<IElectiveGroup> {
+  private async electiveSubject(subjectId: string) {
+    const subject: any = await Subject.findOne({ _id: String(subjectId || '').match(/^[a-f0-9]{24}$/i) ? subjectId : null, isActive: true }).lean();
+    if (!subject) throw badRequest('Subject not found.', 404);
+    if (subject.courseType !== 'PE' && subject.courseType !== 'OE') throw badRequest('Only PE and OE subjects have students linked to them.');
+    if (![2, 3, 4].includes(subject.year)) throw badRequest('Elective students can only be linked for years 2 to 4.');
+    return subject;
+  }
+
+  /** The students linked to one elective subject this term. */
+  async studentsOf(subjectId: string) {
+    const subject = await this.electiveSubject(subjectId);
+    const term = await this.termService.getCurrentTerm();
+    const group = term
+      ? await ElectiveGroup.findOne({ subjectId: subject._id, academicYear: term.academicYear, semester: term.semester }).lean()
+      : null;
+    return { name: group?.name || null, rollNumbers: group?.rollNumbers || [], count: group?.rollNumbers.length || 0 };
+  }
+
+  /**
+   * Links the given students to an elective subject for this term (replacing the earlier list).
+   * An empty list unlinks everyone and removes the group, unless it is already used by the timetable or past attendance.
+   */
+  setStudents(subjectId: string, rollNumbers: unknown): Promise<{ name: string | null; count: number }> {
     return withLock('elective-groups', async () => {
       const term = await this.term();
-      const name = readText(body?.name, 'Group name').toUpperCase().replace(/\s+/g, ' ');
-      if (!NAME.test(name)) throw badRequest('The group name can use letters, numbers, spaces, - and _ (up to 20).');
-      if (/^S\d+$/.test(name)) throw badRequest('That name looks like a section. Use a name such as PE1-AI.');
-      const year = readNumber(body?.year, 'Year', 2, 4);
-      await this.checkPeople(body?.subjectId, body?.facultyId);
-      const rolls = cleanRolls(body?.rollNumbers);
-      await this.checkRolls(rolls, year);
-      const clash = await ElectiveGroup.exists({ academicYear: term.academicYear, semester: term.semester, year, name });
-      if (clash) throw badRequest('A group with this name already exists this term.', 409);
-      return ElectiveGroup.create({
-        name, year, rollNumbers: rolls, subjectId: body.subjectId, facultyId: body.facultyId,
-        academicYear: term.academicYear, semester: term.semester
-      });
+      const subject = await this.electiveSubject(subjectId);
+      const rolls = cleanRolls(rollNumbers);
+      const group = await ElectiveGroup.findOne({ subjectId: subject._id, academicYear: term.academicYear, semester: term.semester });
+
+      if (rolls.length === 0) {
+        if (group) await this.removeGroup(group);
+        return { name: null, count: 0 };
+      }
+      await this.checkRolls(rolls, subject.year);
+      if (group) {
+        group.rollNumbers = rolls;
+        await group.save();
+        return { name: group.name, count: rolls.length };
+      }
+      const name = await this.freeName(subject.shortName, term, subject.year);
+      await ElectiveGroup.create({ name, year: subject.year, rollNumbers: rolls, subjectId: subject._id, academicYear: term.academicYear, semester: term.semester });
+      return { name, count: rolls.length };
     });
   }
 
-  /** The name never changes (classes and past sessions use it). */
-  update(id: string, body: any): Promise<IElectiveGroup> {
-    return withLock('elective-groups', async () => {
-      const group = await ElectiveGroup.findById(id);
-      if (!group) throw badRequest('Group not found.', 404);
-      const subjectId = body?.subjectId ?? group.subjectId;
-      const facultyId = body?.facultyId ?? group.facultyId;
-      await this.checkPeople(subjectId, facultyId);
-      const rolls = body?.rollNumbers !== undefined ? cleanRolls(body.rollNumbers) : group.rollNumbers;
-      await this.checkRolls(rolls, group.year);
-      group.subjectId = subjectId;
-      group.facultyId = facultyId;
-      group.rollNumbers = rolls;
-      await group.save();
-      // Keep this group's timetable classes pointing at the same subject and teacher
-      await Timetable.updateMany(
-        { section: group.name, academicYear: group.academicYear, semester: group.semester, year: group.year },
-        { subjectId, facultyId }
-      );
-      return group;
-    });
-  }
-
-  remove(id: string): Promise<void> {
-    return withLock('elective-groups', async () => {
-      const group = await ElectiveGroup.findById(id);
-      if (!group) throw badRequest('Group not found.', 404);
-      const where = { section: group.name, academicYear: group.academicYear, semester: group.semester, year: group.year };
-      if (await AttendanceSession.exists(where)) throw badRequest('This group already has attendance sessions, so it cannot be deleted.', 409);
-      if (await Timetable.exists({ ...where, isActive: true })) throw badRequest('Remove this group from the timetable first.', 409);
-      await group.deleteOne();
-    });
+  private async removeGroup(group: IElectiveGroup): Promise<void> {
+    const where = { section: group.name, academicYear: group.academicYear, semester: group.semester, year: group.year };
+    if (await AttendanceSession.exists(where)) throw badRequest('This elective already has attendance sessions, so its students cannot be unlinked.', 409);
+    if (await Timetable.exists({ ...where, isActive: true })) throw badRequest('Remove this elective from the timetable first.', 409);
+    await group.deleteOne();
   }
 
   /** The group a timetable class belongs to, if its section is a group name. */

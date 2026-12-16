@@ -51,7 +51,16 @@ export const readSubject = (input: any, partial: boolean) => {
     },
     partial
   );
-  const extra: { isLaboratory?: boolean } = input?.isLaboratory === undefined ? {} : { isLaboratory: Boolean(input.isLaboratory) };
+  const extra: { isLaboratory?: boolean; courseType?: 'CORE' | 'PE' | 'OE' | 'LAB' } = {};
+  if (input?.courseType !== undefined) {
+    if (!['CORE', 'PE', 'OE', 'LAB'].includes(input.courseType)) throw badRequest('Course type must be Core, PE, OE or Lab.');
+    extra.courseType = input.courseType;
+    extra.isLaboratory = input.courseType === 'LAB';
+  } else if (input?.isLaboratory !== undefined) {
+    // An older form that only sends the lab tick
+    extra.isLaboratory = Boolean(input.isLaboratory);
+    extra.courseType = extra.isLaboratory ? 'LAB' : 'CORE';
+  }
   return { ...details, ...extra };
 };
 

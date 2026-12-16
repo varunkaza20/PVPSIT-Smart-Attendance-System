@@ -20,16 +20,6 @@ export class AttendanceRepository {
       .populate('timetableId');
   }
 
-  async findLatestSessionCode(yearPrefix: string): Promise<string | null> {
-    // Look for codes matching REG-YYYY-******
-    const regex = new RegExp(`^REG-${yearPrefix}-\\d{6}$`);
-    const latestSession = await AttendanceSession.findOne({ sessionCode: regex })
-      .sort({ sessionCode: -1 })
-      .select('sessionCode')
-      .lean();
-    return latestSession ? latestSession.sessionCode : null;
-  }
-
   async create(sessionData: Partial<IAttendanceSession>): Promise<IAttendanceSession> {
     const session = new AttendanceSession(sessionData);
     return session.save();

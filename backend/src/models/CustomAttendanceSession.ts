@@ -17,6 +17,8 @@ export interface ICustomAttendanceSession extends Document {
   year?: number;
   semester?: number;
   section?: string;
+  workshopId?: Types.ObjectId; // set when this is one day of a multi-day workshop
+  dayNumber?: number;
   attendance: IAttendanceRecord[];
   editedBy?: Types.ObjectId;
   editedAt?: Date;
@@ -70,6 +72,8 @@ const CustomAttendanceSessionSchema = new Schema<ICustomAttendanceSession>(
     year: { type: Number },
     semester: { type: Number },
     section: { type: String },
+    workshopId: { type: Schema.Types.ObjectId, ref: 'Workshop', index: true },
+    dayNumber: { type: Number },
     attendance: [CustomAttendanceRecordSchema],
     editedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     editedAt: { type: Date },

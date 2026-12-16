@@ -3,6 +3,7 @@ import { CustomAttendanceRepository } from '../repositories/CustomAttendanceRepo
 import { ICustomAttendanceSession } from '../models/CustomAttendanceSession';
 import { IAttendanceRecord } from '../models/AttendanceSession';
 import { Student } from '../models/Student';
+import { eventSessionCode, uniqueSessionCode } from '../utils/sessionCode';
 import { readListOptions } from '../utils/listOptions';
 import { CustomError } from '../middlewares/errorMiddleware';
 import { ioEmitter } from '../socket/socket';
@@ -16,23 +17,6 @@ import { CustomAttendanceSession } from '../models/CustomAttendanceSession';
 export class CustomAttendanceService {
   private blockList = new BlockListService();
   private customRepo = new CustomAttendanceRepository();
-
-  private async generateSessionCode(): Promise<string> {
-    const currentYear = new Date().getFullYear().toString();
-    const latestCode = await this.customRepo.findLatestSessionCode(currentYear);
-    
-    let nextNum = 1;
-    if (latestCode) {
-      const parts = latestCode.split('-');
-      const lastNum = parseInt(parts[parts.length - 1], 10);
-      if (!isNaN(lastNum)) {
-        nextNum = lastNum + 1;
-      }
-    }
-    
-    const paddedNum = nextNum.toString().padStart(6, '0');
-    return `CUS-${currentYear}-${paddedNum}`;
-  }
 
   /** One start at a time: stops double clicks making two sessions, and two sessions sharing a code. */
   startSession(
@@ -102,7 +86,7 @@ export class CustomAttendanceService {
       };
     });
 
-    const sessionCode = await this.generateSessionCode();
+    const sessionCode = await uniqueSessionCode(CustomAttendanceSession, eventSessionCode(sessionTitle, new Date()));
 
     const session = await this.customRepo.create({
       sessionCode,

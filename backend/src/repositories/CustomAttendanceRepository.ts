@@ -14,16 +14,6 @@ export class CustomAttendanceRepository {
     }).populate('facultyId', 'employeeId firstName lastName fullName department');
   }
 
-  async findLatestSessionCode(yearPrefix: string): Promise<string | null> {
-    // Look for codes matching CUS-YYYY-******
-    const regex = new RegExp(`^CUS-${yearPrefix}-\\d{6}$`);
-    const latestSession = await CustomAttendanceSession.findOne({ sessionCode: regex })
-      .sort({ sessionCode: -1 })
-      .select('sessionCode')
-      .lean();
-    return latestSession ? latestSession.sessionCode : null;
-  }
-
   async create(sessionData: Partial<ICustomAttendanceSession>): Promise<ICustomAttendanceSession> {
     const session = new CustomAttendanceSession(sessionData);
     return session.save();
@@ -89,6 +79,8 @@ export class CustomAttendanceRepository {
         year: 1,
         semester: 1,
         section: 1,
+        workshopId: 1,
+        dayNumber: 1,
         facultyId: {
           _id: '$facultyInfo._id',
           employeeId: '$facultyInfo.employeeId',

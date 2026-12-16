@@ -36,7 +36,16 @@ export class TimetableRepository {
   }
 
   async update(id: string, timetableData: Partial<ITimetable>): Promise<ITimetable | null> {
-    return Timetable.findByIdAndUpdate(id, timetableData, { new: true });
+    // A class edited to have no laboratory must lose the old one
+    const { laboratoryId, venue, ...rest } = timetableData as any;
+    const unset: any = {};
+    if (!laboratoryId) unset.laboratoryId = 1;
+    if (!venue) unset.venue = 1;
+    const update: any = { ...rest };
+    if (laboratoryId) update.laboratoryId = laboratoryId;
+    if (venue) update.venue = venue;
+    if (Object.keys(unset).length) update.$unset = unset;
+    return Timetable.findByIdAndUpdate(id, update, { new: true });
   }
 
   async delete(id: string): Promise<ITimetable | null> {

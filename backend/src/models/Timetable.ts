@@ -8,6 +8,8 @@ export interface ITimetable extends Document {
   facultyId: Types.ObjectId;
   subjectId: Types.ObjectId;
   laboratoryId?: Types.ObjectId;
+  /** Free-text room or lab, e.g. "Room 204" or "CSE Lab 2" */
+  venue?: string;
   dayOfWeek: number; // 1 (Mon) - 6 (Sat)
   startTime: string; // "HH:MM" 24h or 12h representation
   endTime: string; // "HH:MM"
@@ -26,6 +28,7 @@ const TimetableSchema = new Schema<ITimetable>(
     facultyId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
     laboratoryId: { type: Schema.Types.ObjectId, ref: 'Laboratory' },
+    venue: { type: String, trim: true, maxlength: 80 },
     dayOfWeek: { type: Number, required: true, enum: [1, 2, 3, 4, 5, 6], index: true },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },

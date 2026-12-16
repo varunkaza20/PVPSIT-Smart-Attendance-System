@@ -4,9 +4,13 @@
  *   node src/scripts/seedSubjects.js           -> adds / updates the subjects
  *   node src/scripts/seedSubjects.js --dry     -> only shows what it would do
  *
+ * Every subject gets a Course Type, the same four used in Subject Management:
+ *   CORE  - theory subjects            PE - Professional Electives (name has "Professional Elective")
+ *   OE    - Open Electives             LAB - labs and practical / skill courses
  * Safe to run again: a subject is found by its code, so nothing is duplicated.
- * Running it again fixes the name, credits, year and semester of those subjects,
- * but it never touches the timetable, attendance, students or any other data.
+ * Running it again fixes the name, credits, year, semester and course type of those subjects,
+ * but it never touches the timetable, attendance, students, elective student lists or any other data.
+ * After running it, open Subject Management > Electives and use "Students" to link students to each PE / OE.
  */
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../../.env') });
@@ -16,7 +20,8 @@ const DRY = process.argv.includes('--dry');
 const DEPARTMENT = 'CSE';
 
 // [code, title, short name, credits, L, T, P, year, semester]
-// Electives (PE / OE) are listed as ordinary subjects; make the student groups in Admin > Electives.
+// Electives (PE / OE) are listed here like any subject; their course type comes from the name.
+// Link students to them in Subject Management > Electives.
 const COURSES = [
   // ---- II year, semester 1 ----
   ['23BS1305', 'Discrete Mathematics & Graph Theory', 'DMGT', 3, 3, 0, 0, 2, 1],
@@ -87,16 +92,24 @@ const NON_CREDIT = [
 ];
 const NON_CREDIT_TERMS = [[2, 1], [2, 2], [3, 1], [3, 2], [4, 1]];
 
-const rows = COURSES.map(([code, title, short, credits, L, T, P, year, semester]) => ({
-  subjectCode: code, subjectName: title, shortName: short, credits, year, semester,
-  department: DEPARTMENT,
-  isLaboratory: L === 0 && P > 0, // lab courses and practical skill courses
-}));
+// Core, PE (Professional Elective), OE (Open Elective) or Lab (lab and practical skill courses)
+const typeOf = (title, isLab) => (isLab ? 'LAB' : /professional elective/i.test(title) ? 'PE' : /open elective/i.test(title) ? 'OE' : 'CORE');
+
+const rows = COURSES.map(([code, title, short, credits, L, T, P, year, semester]) => {
+  const isLaboratory = L === 0 && P > 0;
+  return {
+    subjectCode: code, subjectName: title, shortName: short, credits, year, semester,
+    department: DEPARTMENT,
+    isLaboratory,
+    courseType: typeOf(title, isLaboratory),
+  };
+});
 for (const s of NON_CREDIT) {
   for (const [year, semester] of NON_CREDIT_TERMS) {
     rows.push({
       subjectCode: `${s.key}-${year}-${semester}`, subjectName: s.title, shortName: s.short,
       credits: 0, year, semester, department: DEPARTMENT, isLaboratory: s.isLaboratory,
+      courseType: s.isLaboratory ? 'LAB' : 'CORE',
     });
   }
 }
@@ -124,6 +137,9 @@ for (const s of NON_CREDIT) {
     if (!DRY) await subjects.updateOne({ _id: old._id }, { $set: { ...r, updatedAt: new Date() } });
   }
 
+  const byType = { CORE: 0, PE: 0, OE: 0, LAB: 0 };
+  for (const r of rows) byType[r.courseType]++;
+  console.log(`Course types: Core ${byType.CORE}, PE ${byType.PE}, OE ${byType.OE}, Lab ${byType.LAB}.`);
   console.log(`${DRY ? 'DRY RUN - nothing was saved. ' : ''}Subjects: ${added} added, ${updated} updated, ${same} already correct (${rows.length} in total).`);
   await mongoose.disconnect();
 })().catch((e) => { console.error('Failed:', e.message); process.exit(1); });

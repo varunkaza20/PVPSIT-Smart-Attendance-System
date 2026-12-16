@@ -338,7 +338,7 @@ export class AdminController {
 
       // A removed code can be used again; its timetable and past sessions stay linked
       const subject = existing || new Subject();
-      subject.set({ ...details, isLaboratory: Boolean(details.isLaboratory), isActive: true });
+      subject.set({ ...details, isLaboratory: Boolean(details.isLaboratory), courseType: details.courseType || 'CORE', isActive: true });
       await subject.save();
       ioEmitter.emitTimetableUpdated();
 

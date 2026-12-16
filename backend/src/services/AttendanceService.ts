@@ -13,6 +13,8 @@ import { academicYearFromDate } from '../utils/term';
 import { TermService } from './TermService';
 import { ElectiveGroupService } from './ElectiveGroupService';
 import { Student } from '../models/Student';
+import { Subject } from '../models/Subject';
+import { classSessionCode, uniqueSessionCode } from '../utils/sessionCode';
 import { withLock, withSessionLock } from '../utils/keyedLock';
 import { badRequest, escapeRegex, readRollNumber, textParams } from '../utils/input';
 import { readListOptions } from '../utils/listOptions';
@@ -26,23 +28,6 @@ export class AttendanceService {
   private timetableRepo = new TimetableRepository();
   private settingsRepo = new SettingsRepository();
   private termService = new TermService();
-
-  private async generateSessionCode(): Promise<string> {
-    const currentYear = new Date().getFullYear().toString();
-    const latestCode = await this.attendanceRepo.findLatestSessionCode(currentYear);
-    
-    let nextNum = 1;
-    if (latestCode) {
-      const parts = latestCode.split('-');
-      const lastNum = parseInt(parts[parts.length - 1], 10);
-      if (!isNaN(lastNum)) {
-        nextNum = lastNum + 1;
-      }
-    }
-    
-    const paddedNum = nextNum.toString().padStart(6, '0');
-    return `REG-${currentYear}-${paddedNum}`;
-  }
 
   /** One start at a time: stops double clicks making two sessions, and two sessions sharing a code. */
   startSession(facultyId: string, year: number, semester: number, section: string, timetableId: string, scanMode?: unknown): Promise<IAttendanceSession> {
@@ -122,10 +107,12 @@ export class AttendanceService {
       ...(group ? { section: student.section } : {})
     }));
 
-    const sessionCode = await this.generateSessionCode();
     const now = new Date();
     const localDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const sessionDate = new Date(localDateStr);
+
+    const subjectDoc: any = await Subject.findById(timetable.subjectId).select('shortName').lean();
+    const sessionCode = await uniqueSessionCode(AttendanceSession, classSessionCode(subjectDoc?.shortName, year, timetable.section.toUpperCase(), now));
 
     const session = await this.attendanceRepo.create({
       sessionCode,
@@ -133,6 +120,7 @@ export class AttendanceService {
       facultyId: facultyId as any,
       subjectId: timetable.subjectId as any,
       laboratoryId: timetable.laboratoryId ? (timetable.laboratoryId as any) : undefined,
+      venue: timetable.venue || undefined,
       timetableId: timetable._id as any,
       academicYear: term?.academicYear ?? academicYearFromDate(),
       year,

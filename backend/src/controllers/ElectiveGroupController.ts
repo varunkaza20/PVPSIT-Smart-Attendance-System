@@ -17,30 +17,20 @@ export class ElectiveGroupController {
     }
   };
 
-  create = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  getStudents = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const group = await this.service.create(req.body);
-      ioEmitter.emitTimetableUpdated();
-      res.status(201).json({ success: true, message: 'Group created.', data: group });
+      const data = await this.service.studentsOf(String(req.params.id));
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }
   };
 
-  update = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  setStudents = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const group = await this.service.update(String(req.params.id), req.body);
+      const data = await this.service.setStudents(String(req.params.id), req.body?.rollNumbers);
       ioEmitter.emitTimetableUpdated();
-      res.status(200).json({ success: true, message: 'Group saved.', data: group });
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  remove = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    try {
-      await this.service.remove(String(req.params.id));
-      res.status(200).json({ success: true, message: 'Group deleted.' });
+      res.status(200).json({ success: true, message: data.count ? 'Students linked.' : 'Students unlinked.', data });
     } catch (error) {
       next(error);
     }

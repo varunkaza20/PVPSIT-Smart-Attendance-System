@@ -8,6 +8,8 @@ export interface ISubject extends Document {
   semester: number;
   department: string;
   isLaboratory: boolean;
+  /** Core, Professional Elective, Open Elective or Lab. Lab always goes with isLaboratory. */
+  courseType: 'CORE' | 'PE' | 'OE' | 'LAB';
   credits: number;
   isActive: boolean;
   createdAt: Date;
@@ -23,6 +25,7 @@ const SubjectSchema = new Schema<ISubject>(
     semester: { type: Number, required: true },
     department: { type: String, required: true },
     isLaboratory: { type: Boolean, default: false },
+    courseType: { type: String, enum: ['CORE', 'PE', 'OE', 'LAB'], default: 'CORE', index: true },
     credits: { type: Number, required: true },
     isActive: { type: Boolean, default: true }
   },

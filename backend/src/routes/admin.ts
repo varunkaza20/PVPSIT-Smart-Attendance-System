@@ -66,11 +66,10 @@ router.post('/laboratories', validateFields(['laboratoryCode', 'laboratoryName',
 router.put('/laboratories/:id', controller.updateLaboratory);
 router.delete('/laboratories/:id', controller.deleteLaboratory);
 
-// Elective groups (who chose which Professional / Open Elective)
+// Students linked to Professional / Open Elective subjects (set from Subject Management)
 router.get('/elective-groups', electives.list);
-router.post('/elective-groups', electives.create);
-router.put('/elective-groups/:id', electives.update);
-router.delete('/elective-groups/:id', electives.remove);
+router.get('/subjects/:id/students', electives.getStudents);
+router.put('/subjects/:id/students', electives.setStudents);
 
 // Timetable Management
 router.get('/timetable', controller.getTimetable);
