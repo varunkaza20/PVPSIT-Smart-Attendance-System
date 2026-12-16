@@ -1,6 +1,12 @@
+import { venueOf } from './venue';
 import toast from 'react-hot-toast';
 import { reportService } from '../services/reportService';
+
 import type { IAttendanceRecord, IAttendanceSession } from '../types/attendance';
+import { formatTime } from './time';
+
+/** The session ID as a file name: Windows refuses some characters */
+const fileSafe = (id: string) => id.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ');
 
 /** What a session report needs: the students to list (all, or only the chosen labels) and the counts. */
 export interface SessionReport {
@@ -25,36 +31,36 @@ export const exportSessionToExcel = async (session: IAttendanceSession, report: 
   const metadata = custom
     ? [
         ['PVPSIT Smart Attendance Custom Session Report'],
-        ['Session Code', session.sessionCode],
+        ['Session ID', session.sessionCode],
         ['Title', session.sessionTitle || 'N/A'],
         ['Description', session.description || 'N/A'],
         ['Faculty', session.facultyId.fullName],
         ['Venue', session.venue || 'N/A'],
         ['Session Date', new Date(session.startTime).toDateString()],
-        ['Start Time', new Date(session.startTime).toLocaleTimeString()],
+        ['Start Time', formatTime(session.startTime)],
         ...filterRows,
         ['Total Students', report.total],
         ['Present count', presentCount],
         ['Absent count', absentCount],
         ['Attendance Rate', `${pct}%`],
-        ['Generated On', new Date().toLocaleString()],
+        ['Generated On', `${new Date().toLocaleDateString()} ${formatTime(new Date())}`],
         []
       ]
     : [
         ['PVPSIT Smart Attendance Session Report'],
-        ['Session Code', session.sessionCode],
+        ['Session ID', session.sessionCode],
         ['Subject', `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`],
         ['Faculty', session.facultyId.fullName],
         ['Section', `Section ${session.section}`],
-        ['Laboratory', session.laboratoryId?.laboratoryName || 'Theory Lecture Room'],
+        ['Venue', venueOf(session) || 'Not set'],
         ['Session Date', new Date(session.startTime).toDateString()],
-        ['Start Time', new Date(session.startTime).toLocaleTimeString()],
+        ['Start Time', formatTime(session.startTime)],
         ...filterRows,
         ['Total Students', report.total],
         ['Present count', presentCount],
         ['Absent count', absentCount],
         ['Attendance Rate', `${pct}%`],
-        ['Generated On', new Date().toLocaleString()],
+        ['Generated On', `${new Date().toLocaleDateString()} ${formatTime(new Date())}`],
         []
       ];
 
@@ -75,12 +81,12 @@ export const exportSessionToExcel = async (session: IAttendanceSession, report: 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Session');
 
-  XLSX.writeFile(workbook, `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.xlsx`);
+  XLSX.writeFile(workbook, `PVPSIT_${fileSafe(session.sessionCode)}${report.fileSuffix}.xlsx`);
   toast.success('Spreadsheet generated and downloaded!');
 };
 
 export const exportSessionToPDF = async (session: IAttendanceSession, report: SessionReport, custom: boolean) => {
-  const time = (value: string) => new Date(value).toLocaleTimeString();
+  const time = (value: string) => formatTime(value);
   const about = custom
     ? [
         ['Title', session.sessionTitle || 'N/A'],
@@ -92,10 +98,10 @@ export const exportSessionToPDF = async (session: IAttendanceSession, report: Se
         ['Subject', `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`],
         ['Faculty', session.facultyId.fullName],
         ['Class Section', session.section || 'N/A'],
-        ['Venue', session.laboratoryId?.laboratoryName || 'Theory Room']
+        ['Venue', venueOf(session) || 'Not set']
       ];
   const details = [
-    ['Session Code', session.sessionCode],
+    ['Session ID', session.sessionCode],
     ...about,
     ['Date', new Date(session.startTime).toDateString()],
     ['Time', `${time(session.startTime)} - ${session.endTime ? time(session.endTime) : 'N/A'}`],
@@ -108,7 +114,7 @@ export const exportSessionToPDF = async (session: IAttendanceSession, report: Se
   const waiting = toast.loading('Preparing PDF...');
   try {
     const { blob } = await reportService.export('pdf', {
-      reportType: `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}`,
+      reportType: `PVPSIT_${fileSafe(session.sessionCode)}${report.fileSuffix}`,
       title: 'Attendance Session Report',
       filters: report.note ? [{ label: 'Students', value: report.note }] : [],
       charts: [],
@@ -132,7 +138,7 @@ export const exportSessionToPDF = async (session: IAttendanceSession, report: Se
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `PVPSIT_Session_${session.sessionCode}${report.fileSuffix}.pdf`;
+    link.download = `PVPSIT_${fileSafe(session.sessionCode)}${report.fileSuffix}.pdf`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast.success('PDF downloaded!', { id: waiting });

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Smartphone, Check, X, RotateCcw, Search } from 'lucide-react';
+import { Check, X, RotateCcw, Search } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { PHONES_CHANGED } from '../hooks/useHeaderStatus';
@@ -80,13 +80,8 @@ export const Phones: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="flex items-center text-xl font-bold text-pvpsit-dark">
-          <Smartphone className="mr-2 h-5 w-5 text-pvpsit-blue" /> Student phones
-        </h1>
-        <p className="mt-1 text-xs text-slate-500">
-          Students open this site on their phone and choose <b>For Students</b>. Check the student in front of you, then approve.
-        </p>
+      <div className="border-b border-pvpsit-border pb-4">
+        <h1 className="text-2xl font-bold text-pvpsit-blue">Student Phones</h1>
       </div>
 
       <section className="rounded-xl border border-pvpsit-border bg-pvpsit-card p-4 shadow-sm" aria-label="Waiting for approval">

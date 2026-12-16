@@ -62,9 +62,6 @@ export const Login: React.FC = () => {
           <h2 className="text-xl font-bold text-pvpsit-blue text-center">
             PVPSIT Smart Attendance
           </h2>
-          <p className="text-xs text-slate-500 font-medium text-center mt-1">
-            Faculty & Administrator Login Portal
-          </p>
         </div>
 
         {/* LOGIN FORM */}

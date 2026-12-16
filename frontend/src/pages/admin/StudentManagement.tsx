@@ -3,14 +3,14 @@ import axios from 'axios';
 import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { changedFields } from '../../utils/changedFields';
 import toast from 'react-hot-toast';
-import { Upload, Trash, Pencil, Users, ShieldAlert, Plus, Ban, Tag } from 'lucide-react';
+import { Upload, Trash, Pencil, Users, ShieldAlert, Ban, Tag } from 'lucide-react';
 import { BlockListTab } from './BlockListTab';
 import { ImportTab } from './ImportTab';
-import { WorkshopGroupsTab } from './WorkshopGroupsTab';
 import { ConfirmModal } from '../../components/ConfirmModal';
 import { useCurrentTerm } from '../../hooks/useCurrentTerm';
 import { LabelBadges } from '../../components/Labels';
 import { LabelsTab } from './LabelsTab';
+import { SubCrumb } from '../../components/HeaderCrumb';
 import { changeLabel, ILabel } from './labelApi';
 
 interface IStudent {
@@ -29,7 +29,7 @@ interface IStudent {
 }
 
 export const StudentManagement: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'roster' | 'bulk-import' | 'custom-list' | 'block-list' | 'labels'>('roster');
+  const [activeTab, setActiveTab] = useState<'roster' | 'bulk-import' | 'block-list' | 'labels'>('roster');
   const { term } = useCurrentTerm();
   const [students, setStudents] = useState<IStudent[]>([]);
   const [loading, setLoading] = useState(false);
@@ -186,7 +186,11 @@ export const StudentManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      
+      <SubCrumb label={({ roster: '', 'bulk-import': 'Upload spreadsheet', 'block-list': 'Blocked students', labels: 'Labels' } as Record<string, string>)[activeTab]} />
+      <div className="border-b border-pvpsit-border pb-4">
+        <h1 className="text-2xl font-bold text-pvpsit-blue">Student Management</h1>
+      </div>
+
       {/* Tab Navigation header */}
       <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1">
         <button
@@ -206,15 +210,6 @@ export const StudentManagement: React.FC = () => {
         >
           <Upload className="w-4 h-4 mr-1.5" />
           Upload spreadsheet
-        </button>
-        <button
-          onClick={() => setActiveTab('custom-list')}
-          className={`flex items-center px-4 py-2.5 text-xs font-bold rounded-lg transition-colors ${
-            activeTab === 'custom-list' ? 'bg-pvpsit-blue text-white' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <Plus className="w-4 h-4 mr-1.5" />
-          Workshop groups
         </button>
         <button
           onClick={() => setActiveTab('block-list')}
@@ -238,51 +233,45 @@ export const StudentManagement: React.FC = () => {
 
       {/* --- TAB 1: ROSTER VIEW --- */}
       {activeTab === 'bulk-import' && <ImportTab />}
-      {activeTab === 'custom-list' && (
-        <WorkshopGroupsTab onCreated={(year, section) => { setActiveTab('roster'); setFilters({ year, section }); }} />
-      )}
 
       {activeTab === 'roster' && (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          
-          {/* Filters Sidebar */}
-          <div className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 h-fit space-y-4">
-            <h3 className="font-bold text-pvpsit-blue text-sm">Class Roster Filters</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Class Year</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-                  value={filters.year}
-                  onChange={(e) => setFilters({ ...filters, year: Number(e.target.value) })}
-                >
-                  <option value={2}>II Year (Sophomores)</option>
-                  <option value={3}>III Year (Juniors)</option>
-                  <option value={4}>IV Year (Seniors)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section / Program Group</label>
-                <select
-                  className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-                  value={filters.section}
-                  onChange={(e) => setFilters({ ...filters, section: e.target.value })}
-                >
-                  <option value="S1">Section 1</option>
-                  <option value="S2">Section 2</option>
-                  <option value="S3">Section 3</option>
-                  <option value="S4">Section 4</option>
-                  {/* Handle any user entered custom section lookup dynamically */}
-                  {filters.section !== 'S1' && filters.section !== 'S2' && filters.section !== 'S3' && filters.section !== 'S4' && (
-                    <option value={filters.section}>{filters.section}</option>
-                  )}
-                </select>
-              </div>
+        <div className="space-y-4">
+
+          {/* Class and section in one row above the list */}
+          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-pvpsit-border bg-pvpsit-card p-4">
+            <div className="min-w-[12rem]">
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Class Year</label>
+              <select
+                className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                value={filters.year}
+                onChange={(e) => setFilters({ ...filters, year: Number(e.target.value) })}
+              >
+                <option value={2}>II Year (Sophomores)</option>
+                <option value={3}>III Year (Juniors)</option>
+                <option value={4}>IV Year (Seniors)</option>
+              </select>
+            </div>
+            <div className="min-w-[12rem]">
+              <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section / Program Group</label>
+              <select
+                className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                value={filters.section}
+                onChange={(e) => setFilters({ ...filters, section: e.target.value })}
+              >
+                <option value="S1">Section 1</option>
+                <option value="S2">Section 2</option>
+                <option value="S3">Section 3</option>
+                <option value="S4">Section 4</option>
+                {/* Handle any user entered custom section lookup dynamically */}
+                {filters.section !== 'S1' && filters.section !== 'S2' && filters.section !== 'S3' && filters.section !== 'S4' && (
+                  <option value={filters.section}>{filters.section}</option>
+                )}
+              </select>
             </div>
           </div>
 
           {/* Student List Grid */}
-          <div className="xl:col-span-2 min-w-0 space-y-4">
+          <div className="min-w-0 space-y-4">
             {ticked.length > 0 && (
               <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
                 <span className="text-xs font-bold text-pvpsit-blue">{ticked.length} selected</span>
@@ -318,7 +307,7 @@ export const StudentManagement: React.FC = () => {
                   <p className="text-sm font-semibold">No students registered in Section {filters.section}.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto max-h-[500px]">
+                <div className="overflow-x-auto max-h-[calc(100dvh-420px)] min-h-[240px]">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead className="bg-slate-50 border-b border-pvpsit-border text-slate-600 font-semibold sticky top-0">
                       <tr>

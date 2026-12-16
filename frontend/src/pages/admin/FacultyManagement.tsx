@@ -151,7 +151,6 @@ export const FacultyManagement: React.FC = () => {
       <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
         <div>
           <h1 className="text-2xl font-bold text-pvpsit-blue">User & Faculty Management</h1>
-          <p className="text-xs text-slate-500 mt-1">Configure and manage teacher credentials and administrative accounts.</p>
         </div>
         <button
           onClick={handleOpenCreate}

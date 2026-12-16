@@ -105,12 +105,7 @@ export const SubjectsReport: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-xs text-slate-500">
-          Completed regular classes. Pick any combination of year, semester, subject and section.
-        </p>
-        <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
-      </div>
+      <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
 
       <FilterBar>
         <PeriodControls

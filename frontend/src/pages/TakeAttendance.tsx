@@ -51,27 +51,27 @@ export const TakeAttendance: React.FC = () => {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
       {!running && (
-        <div role="tablist" aria-label="What are you taking attendance for?" className="inline-flex self-center overflow-hidden rounded-xl border border-pvpsit-border bg-white p-1 shadow-sm">
-          {([
-            ['class', 'A class', 'From your timetable', <GraduationCap key="c" className="h-4 w-4" />],
-            ['event', 'An event', 'Workshop, training, seminar', <CalendarDays key="e" className="h-4 w-4" />]
-          ] as const).map(([id, label, hint, icon]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={kind === id}
-              onClick={() => choose(id)}
-              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-left transition-colors ${
-                kind === id ? 'bg-pvpsit-blue text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {icon}
-              <span>
-                <span className="block text-sm font-bold leading-tight">{label}</span>
-                <span className={`block text-[10px] font-medium leading-tight ${kind === id ? 'text-blue-100' : 'text-slate-400'}`}>{hint}</span>
-              </span>
-            </button>
-          ))}
+        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-3 border-b border-pvpsit-border pb-4">
+          <h1 className="text-2xl font-bold text-pvpsit-blue">Take Attendance</h1>
+          <div role="tablist" aria-label="What are you taking attendance for?" className="inline-flex overflow-hidden rounded-xl border border-pvpsit-border bg-white p-1 shadow-sm">
+            {([
+              ['class', 'A class', <GraduationCap key="c" className="h-4 w-4" />],
+              ['event', 'An event', <CalendarDays key="e" className="h-4 w-4" />]
+            ] as const).map(([id, label, icon]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={kind === id}
+                onClick={() => choose(id)}
+                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-left transition-colors ${
+                  kind === id ? 'bg-pvpsit-blue text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {icon}
+                <span className="text-sm font-bold leading-tight">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div className="min-h-0 flex-1">

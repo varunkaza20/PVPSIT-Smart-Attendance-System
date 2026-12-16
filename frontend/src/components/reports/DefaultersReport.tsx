@@ -102,12 +102,7 @@ export const DefaultersReport: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-xs text-slate-500">
-          Students whose attendance in regular classes is below the threshold, counted from the completed sessions of the selected semester.
-        </p>
-        <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
-      </div>
+      <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
 
       <FilterBar>
         <FilterField label="Year">

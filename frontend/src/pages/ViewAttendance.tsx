@@ -1,4 +1,5 @@
 import { ScanMethodIcon } from '../components/ScanMethodIcon';
+import { venueOf } from '../utils/venue';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRefreshOnFocus } from '../hooks/useRefreshOnFocus';
 import { useSearchParams } from 'react-router-dom';
@@ -24,6 +25,7 @@ import { MoreFiltersButton } from '../components/MoreFiltersButton';
 import { SessionTable } from '../components/view/SessionTable';
 import { exportSessionToExcel, exportSessionToPDF } from '../utils/sessionExport';
 import type { IFaculty, IAttendanceRecord, IAttendanceSession } from '../types/attendance';
+import { formatTime } from '../utils/time';
 
 export const ViewAttendance: React.FC = () => {
   const { user } = useAuth();
@@ -240,7 +242,7 @@ export const ViewAttendance: React.FC = () => {
       });
 
       if (res.data.success) {
-        toast.success('Roster attendance record updated.');
+        toast.success('Attendance record updated.');
         setEditingRecord(null);
         fetchSessionDetails(selectedSession._id);
         if (activeTab === 'regular') fetchSessions();
@@ -301,7 +303,10 @@ export const ViewAttendance: React.FC = () => {
     return sessions.filter((s) => {
       const matchSubject = (s.subjectId?.subjectName || '').toUpperCase().includes(q) || (s.subjectId?.shortName || '').toUpperCase().includes(q);
       const matchFaculty = s.facultyId.fullName.toUpperCase().includes(q);
-      return matchSubject || matchFaculty || rollMatches.has(s._id);
+      // The session ID holds subject, year, section and date, so "DBMS III S1 Dec" finds it
+      const idText = s.sessionCode.toUpperCase().replace(/_/g, ' ');
+      const matchId = q.split(/\s+/).filter(Boolean).every((w) => idText.includes(w));
+      return matchSubject || matchFaculty || matchId || rollMatches.has(s._id);
     });
   };
 
@@ -338,7 +343,7 @@ export const ViewAttendance: React.FC = () => {
   const getLastScanTimeStr = (record: IAttendanceRecord) => {
     if (!record.scans || record.scans.length === 0) return 'N/A';
     const lastScan = record.scans[record.scans.length - 1];
-    return new Date(lastScan.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return formatTime(lastScan.timestamp);
   };
 
   // Everything a report needs, for the whole session or only the chosen labels
@@ -393,7 +398,7 @@ export const ViewAttendance: React.FC = () => {
   const canModifySelected = !!selectedSession && (user?.role === 'ADMIN' || selectedSession.facultyId?._id === user?.id);
 
   const shortDate = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  const clockTime = (value: string) => new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clockTime = (value: string) => formatTime(value);
   // When and where the opened session took place
   const whenText = (session: IAttendanceSession) =>
     `${shortDate(session.eventDate || session.startTime)}, ${clockTime(session.startTime)}${session.endTime ? ` - ${clockTime(session.endTime)}` : ''}`;
@@ -446,35 +451,28 @@ export const ViewAttendance: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       
-      {/* 1. HEADER */}
-      <h1 className="text-2xl font-bold text-pvpsit-blue">Past Sessions</h1>
-
-      {/* 2. TAB SELECTION */}
-      <div className="flex border-b border-pvpsit-border bg-white rounded-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1 shadow-sm">
-        <button
-          onClick={() => {
-            setActiveTab('regular');
-            setSelectedSession(null);
-            setSelectedStudentHistory(null);
-          }}
-          className={`flex items-center px-4 py-2.5 text-xs font-bold rounded-lg transition-all ${
-            activeTab === 'regular' ? 'bg-pvpsit-blue text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          Regular Attendance
-        </button>
-        <button
-          onClick={() => {
-            setActiveTab('custom');
-            setSelectedSession(null);
-            setSelectedStudentHistory(null);
-          }}
-          className={`flex items-center px-4 py-2.5 text-xs font-bold rounded-lg transition-all ${
-            activeTab === 'custom' ? 'bg-pvpsit-blue text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          Custom Attendance
-        </button>
+      {/* 1. HEADING WITH THE SWITCH BESIDE IT */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-pvpsit-blue">Past Sessions</h1>
+        <div role="tablist" aria-label="Kind of session" className="inline-flex space-x-1 rounded-xl border border-pvpsit-border bg-white p-1 shadow-sm">
+          {([['regular', 'Regular Attendance'], ['custom', 'Custom Attendance']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={activeTab === id}
+              onClick={() => {
+                setActiveTab(id);
+                setSelectedSession(null);
+                setSelectedStudentHistory(null);
+              }}
+              className={`flex items-center whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-all ${
+                activeTab === id ? 'bg-pvpsit-blue text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* =========================================================================== */}
@@ -521,7 +519,7 @@ export const ViewAttendance: React.FC = () => {
                     <input
                       id="filter-search"
                       type="text"
-                      placeholder="Search by Subject, Faculty, or Roll..."
+                      placeholder="Search by session ID, subject, faculty or roll..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full pl-8 pr-3 py-1.5 text-xs border border-pvpsit-border rounded-lg focus:outline-none focus:border-pvpsit-blue"
@@ -636,7 +634,7 @@ export const ViewAttendance: React.FC = () => {
                   <div>
                     <h3 className="font-extrabold text-pvpsit-dark text-base">{selectedSession.sessionCode}</h3>
                     <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                      {whenText(selectedSession)} · Section {selectedSession.section} · {selectedSession.laboratoryId?.laboratoryName || 'Theory Room'}
+                      {whenText(selectedSession)} · Section {selectedSession.section} · {venueOf(selectedSession) || 'Venue not set'}
                     </p>
                   </div>
                 </div>
@@ -646,7 +644,7 @@ export const ViewAttendance: React.FC = () => {
               {/* Stats Overview */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
-                  <div className="text-[9px] font-bold text-slate-400 uppercase">Roster Count</div>
+                  <div className="text-[9px] font-bold text-slate-400 uppercase">Total</div>
                   <div className="text-xl font-black text-pvpsit-dark mt-1">{shownTotal}</div>
                 </div>
                 <div className="p-4 bg-slate-50 rounded-lg border border-pvpsit-border text-center">
@@ -691,7 +689,7 @@ export const ViewAttendance: React.FC = () => {
               {/* Students Checklist Table */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-400 uppercase">Roster Attendance Checklist</span>
+                  <span className="text-xs font-bold text-slate-400 uppercase">Attendance Checklist</span>
                   <span className="text-[10px] font-semibold text-pvpsit-blue bg-blue-50 px-2.5 py-1 rounded">
                     ℹ️ Click any row to view raw logs in popup
                   </span>
@@ -875,7 +873,7 @@ export const ViewAttendance: React.FC = () => {
               {/* Metadata details row */}
               <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-semibold text-slate-650">
                 <div>
-                  <span className="text-[9px] text-slate-400 uppercase block">Training Code</span>
+                  <span className="text-[9px] text-slate-400 uppercase block">Session ID</span>
                   <span className="text-pvpsit-blue font-mono font-bold text-sm mt-0.5 block">{selectedSession.sessionCode}</span>
                 </div>
                 <div>
@@ -946,7 +944,7 @@ export const ViewAttendance: React.FC = () => {
               {/* Students Checklist Table */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-400 uppercase">Roster Attendance Checklist</span>
+                  <span className="text-xs font-bold text-slate-400 uppercase">Attendance Checklist</span>
                   <span className="text-[10px] font-semibold text-pvpsit-blue bg-blue-50 px-2.5 py-1 rounded">
                     ℹ️ Click any row to view raw entry/exit logs in a popup modal
                   </span>
@@ -1069,7 +1067,7 @@ export const ViewAttendance: React.FC = () => {
                         <ScanMethodIcon method={scan.method} />
                         </span>
                         <p className="text-[10px] text-slate-450 font-semibold mt-0.5 font-mono">
-                          {new Date(scan.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                          {formatTime(scan.timestamp)}
                         </p>
                       </div>
                     </div>

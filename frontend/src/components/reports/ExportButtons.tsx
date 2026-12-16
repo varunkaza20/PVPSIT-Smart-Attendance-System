@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { ChevronDown, Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { ExportRequest } from '../../types/reports';
@@ -9,6 +10,9 @@ import { captureCharts, readExportError, saveBlob } from '../../utils/chartExpor
  * One "Export" button offering Excel or PDF. For PDF, every chart inside `chartsRootRef`
  * (marked data-report-chart) is captured as an image in the browser and sent with the table.
  */
+/** Where the Reports page asks for the Export button to be shown. */
+export const EXPORT_SLOT_ID = 'report-export-slot';
+
 export const ExportButtons: React.FC<{
   build: () => Omit<ExportRequest, 'charts'> | null;
   chartsRootRef: React.RefObject<HTMLElement | null>;
@@ -16,6 +20,9 @@ export const ExportButtons: React.FC<{
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // The Reports page keeps this button in its heading row (id below). Without that row, it stays where it is rendered.
+  const [slot, setSlot] = useState<HTMLElement | null>(() => document.getElementById(EXPORT_SLOT_ID));
+  useLayoutEffect(() => { setSlot(document.getElementById(EXPORT_SLOT_ID)); }, []);
   const payload = build();
   const hasRows = !!payload && payload.tables.some(t => t.rows.length > 0);
   const disabled = !hasRows || busy;
@@ -54,7 +61,7 @@ export const ExportButtons: React.FC<{
   };
 
   const item = 'w-full flex items-center px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 text-left';
-  return (
+  const button = (
     <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
@@ -82,4 +89,5 @@ export const ExportButtons: React.FC<{
       )}
     </div>
   );
+  return slot ? createPortal(button, slot) : <div className="flex justify-end">{button}</div>;
 };

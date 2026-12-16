@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { changedFields } from '../utils/changedFields';
 import toast from 'react-hot-toast';
-import { Sliders, Save, Info } from 'lucide-react';
+import { Sliders, Save, Info, CalendarClock, Building2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { TermPanel } from '../components/TermPanel';
 import { ScanModeControl } from '../components/ScanModeControl';
@@ -11,6 +11,8 @@ export const Settings: React.FC = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const isAdmin = user?.role === 'ADMIN';
+  const [tab, setTab] = useState<'term' | 'rules' | 'college'>(isAdmin ? 'term' : 'rules');
   const [formData, setFormData] = useState({
     collegeName: '',
     collegeShortName: '',
@@ -86,26 +88,46 @@ export const Settings: React.FC = () => {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6">
       
       {/* HEADER SECTION */}
       <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
         <div>
           <h1 className="text-2xl font-bold text-pvpsit-blue">Settings</h1>
-          <p className="text-xs text-slate-500 mt-1">Rules for attendance, scanning and sounds.</p>
         </div>
       </div>
 
-      {user?.role === 'ADMIN' && <TermPanel />}
+      {/* TABS */}
+      <div role="tablist" aria-label="Settings" className="flex space-x-1 rounded-xl border-b border-pvpsit-border bg-white p-1.5 shadow-sm">
+        {([
+          ...(isAdmin ? [['term', 'Term', CalendarClock] as const] : []),
+          ['rules', 'Attendance', Sliders] as const,
+          ['college', 'College', Building2] as const
+        ]).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`flex items-center rounded-lg px-4 py-2.5 text-sm font-bold transition-all ${
+              tab === id ? 'bg-pvpsit-blue text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Icon className="mr-2 h-4 w-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'term' && isAdmin && <TermPanel />}
 
       {/* FORM CARD */}
+      {tab !== 'term' && (
       <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-pvpsit-border flex items-center bg-slate-50">
-          <Sliders className="w-4 h-4 mr-2 text-pvpsit-blue" />
-          <h3 className="font-bold text-pvpsit-blue text-sm">Attendance rules</h3>
-        </div>
-
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {tab === 'college' && (
+            <>
           <div>
             <label className="block text-sm font-semibold text-pvpsit-dark mb-2">College name</label>
             <input
@@ -140,7 +162,12 @@ export const Settings: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-100 pt-6">
+            </>
+          )}
+
+          {tab === 'rules' && (
+            <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-semibold text-pvpsit-dark mb-2">Minimum attendance (%)</label>
               <input
@@ -182,7 +209,6 @@ export const Settings: React.FC = () => {
           <div className="border-t border-slate-100 pt-6 space-y-4" data-testid="phone-settings">
             <div>
               <h3 className="text-sm font-bold text-pvpsit-dark">How students scan</h3>
-              <p className="text-xs text-slate-400 mt-1">The starting choice for every new session.</p>
             </div>
             <ScanModeControl label="Default" value={formData.defaultScanMode} onChange={(m) => setFormData({ ...formData, defaultScanMode: m })} />
             <div className="flex items-center">
@@ -226,12 +252,18 @@ export const Settings: React.FC = () => {
             </label>
           </div>
 
+            </>
+          )}
+
+          {tab === 'rules' && (
           <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg flex items-start space-x-2">
             <Info className="w-4 h-4 text-pvpsit-blue shrink-0 mt-0.5" />
             <p className="text-xs text-slate-500 font-medium">
               Changes apply straight away to the defaulter lists.
             </p>
           </div>
+
+          )}
 
           <div className="flex justify-end pt-4 border-t border-slate-100">
             <button
@@ -245,6 +277,7 @@ export const Settings: React.FC = () => {
           </div>
         </form>
       </div>
+      )}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { venueOf } from '../utils/venue';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,11 +10,10 @@ import {
   Eye, 
   Calendar, 
   Clock, 
-  AlertCircle,
-  TrendingUp,
   Activity,
   ArrowRight
 } from 'lucide-react';
+import { formatTime, time12 } from '../utils/time';
 
 interface ITimetableItem {
   _id: string;
@@ -22,6 +22,7 @@ interface ITimetableItem {
   section: string;
   subjectId: { _id: string; subjectName: string; shortName: string };
   laboratoryId?: { _id: string; laboratoryName: string };
+  venue?: string;
   startTime: string;
   endTime: string;
   facultyId: { _id: string; fullName: string };
@@ -53,14 +54,6 @@ export const Dashboard: React.FC = () => {
   const [activeSessionsState, setActiveSessionsState] = useState<IRecentSession[]>([]);
   const [loadingSchedule, setLoadingSchedule] = useState(true);
   const [loadingRecent, setLoadingRecent] = useState(true);
-
-  // Statistics State
-  const [stats, setStats] = useState({
-    sessionsCount: 0,
-    presentCount: 0,
-    absentCount: 0,
-    averagePercentage: 0
-  });
 
   // Calculate dynamic greeting based on local time
   useEffect(() => {
@@ -122,30 +115,6 @@ export const Dashboard: React.FC = () => {
       // Under "Active Sessions", show active sessions (sessionStatus !== 'COMPLETED')
       const activeSessions = allSessions.filter(s => s.sessionStatus === 'ACTIVE' || s.sessionStatus === 'ENDING');
       setActiveSessionsState(activeSessions);
-
-      // 2. Filter today's completed sessions to calculate Today's Stats
-      const todayStr = new Date().toDateString();
-      const todays = completedSessions.filter(s => new Date(s.startTime).toDateString() === todayStr);
-
-      let sessionsCount = todays.length;
-      let presentCount = 0;
-      let totalRecordsCount = 0;
-
-      todays.forEach(s => {
-        // Both session lists are summaries: they carry counts, not the attendance array
-        totalRecordsCount += s.totalStudents || 0;
-        presentCount += s.presentCount || 0;
-      });
-
-      let absentCount = totalRecordsCount - presentCount;
-      let averagePercentage = totalRecordsCount > 0 ? Math.round((presentCount / totalRecordsCount) * 100) : 0;
-
-      setStats({
-        sessionsCount,
-        presentCount,
-        absentCount,
-        averagePercentage
-      });
     } catch (err) {
       console.error('Failed to fetch sessions data.');
     } finally {
@@ -185,22 +154,40 @@ export const Dashboard: React.FC = () => {
 
 
 
-  const todayFormatted = new Date().toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
+  const isAdmin = user?.role === 'ADMIN';
+  const statusStyle = (status: string) =>
+    status === 'Completed' ? 'bg-slate-100 text-slate-500' :
+    status === 'Active' ? 'bg-green-50 text-pvpsit-success border border-green-200 animate-pulse' :
+    'bg-blue-50 text-pvpsit-blue border border-blue-100';
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
-      
-      {/* 1. WELCOME */}
-      <div>
+    <div className="space-y-5 animate-fade-in pb-8">
+
+      {/* 1. WELCOME AND THE THREE THINGS PEOPLE DO MOST, ON ONE LINE */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-pvpsit-dark">
           {greeting}, {user?.fullName || 'User'}
         </h1>
-        <p className="text-sm text-slate-500 font-medium mt-1">{todayFormatted}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => navigate('/take-attendance?type=class')}
+            className="flex h-11 items-center gap-2 rounded-lg bg-pvpsit-blue px-5 text-base font-bold text-white transition-opacity hover:opacity-90"
+          >
+            <Play className="h-5 w-5" /> Take class attendance
+          </button>
+          <button
+            onClick={() => navigate('/take-attendance?type=event')}
+            className="flex h-11 items-center gap-2 rounded-lg border border-pvpsit-border bg-white px-4 text-base font-semibold text-pvpsit-dark transition-colors hover:border-pvpsit-blue"
+          >
+            <PlusCircle className="h-5 w-5 text-amber-600" /> Take event attendance
+          </button>
+          <button
+            onClick={() => navigate('/view-attendance')}
+            className="flex h-11 items-center gap-2 rounded-lg border border-pvpsit-border bg-white px-4 text-base font-semibold text-pvpsit-dark transition-colors hover:border-pvpsit-blue"
+          >
+            <Eye className="h-5 w-5 text-emerald-600" /> Past sessions
+          </button>
+        </div>
       </div>
 
       {/* 2. A RUNNING SESSION COMES FIRST, SO IT IS NEVER LOST */}
@@ -211,15 +198,15 @@ export const Dashboard: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <Activity className="w-5 h-5 shrink-0 animate-pulse text-pvpsit-success" />
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase text-green-700">{isCustom ? 'Event running' : 'Class running'}</div>
-                <div className="truncate text-sm font-bold text-pvpsit-dark">
+                <div className="text-xs font-bold uppercase text-green-700">{isCustom ? 'Event running' : 'Class running'}</div>
+                <div className="truncate text-base font-bold text-pvpsit-dark">
                   {isCustom ? act.sessionTitle : `${act.subjectId?.shortName || 'Class'}${act.subjectId?.subjectName ? ' - ' + act.subjectId.subjectName : ''}`}
                 </div>
               </div>
             </div>
             <button
               onClick={() => navigate(isCustom ? '/take-attendance?type=event' : '/take-attendance?type=class')}
-              className="px-4 py-2 bg-pvpsit-success hover:opacity-90 text-white rounded-lg text-xs font-bold"
+              className="px-4 py-2 bg-pvpsit-success hover:opacity-90 text-white rounded-lg text-sm font-bold"
             >
               Back to scanning
             </button>
@@ -227,217 +214,106 @@ export const Dashboard: React.FC = () => {
         );
       })}
 
-      {/* 3. THREE THINGS PEOPLE DO MOST */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {([
-          ['/take-attendance?type=class', 'Take class attendance', 'From today\'s timetable', <Play key="a" className="w-5 h-5" />, 'text-pvpsit-blue bg-blue-50'],
-          ['/take-attendance?type=event', 'Take event attendance', 'Workshop, training, seminar', <PlusCircle key="b" className="w-5 h-5" />, 'text-amber-600 bg-amber-50'],
-          ['/view-attendance', 'Past sessions', 'Check, correct and download', <Eye key="c" className="w-5 h-5" />, 'text-emerald-600 bg-emerald-50']
-        ] as const).map(([to, title, hint, icon, tone]) => (
-          <button
-            key={to}
-            onClick={() => navigate(to)}
-            className="bg-white border border-pvpsit-border hover:border-pvpsit-blue hover:shadow-md rounded-xl p-5 flex items-center gap-4 transition-all text-left"
-          >
-            <div className={`p-3 rounded-lg ${tone}`}>{icon}</div>
-            <div>
-              <div className="text-sm font-bold text-pvpsit-dark">{title}</div>
-              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">{hint}</div>
-            </div>
-          </button>
-        ))}
-      </div>
+      {/* 3. TODAY'S CLASSES (left) AND RECENT SESSIONS (right) SIDE BY SIDE ON WIDE SCREENS */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
 
-      {/* Grid container for schedule & stats */}
-      <div className="space-y-6">
-        
-        {/* 3. TODAY'S SCHEDULE (2 Cols) */}
-        <div className="min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm flex flex-col">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold text-pvpsit-blue text-sm flex items-center">
-              <Calendar className="w-4 h-4 mr-2" />
-              Today's classes ({schedule.length})
-            </h3>
-          </div>
+        <section className="min-w-0 rounded-xl border border-pvpsit-border bg-white p-5 shadow-sm xl:col-span-3">
+          <h2 className="mb-3 flex items-center text-base font-bold text-pvpsit-blue">
+            <Calendar className="mr-2 h-5 w-5" />
+            Today's classes ({schedule.length})
+          </h2>
 
           {loadingSchedule ? (
-            <div className="p-12 text-center text-slate-500 flex-1 flex flex-col items-center justify-center">
-              <div className="w-8 h-8 border-4 border-pvpsit-blue border-t-transparent rounded-full animate-spin mb-3"></div>
-              <span className="text-xs">Fetching daily schedule...</span>
-            </div>
+            <p className="py-6 text-center text-sm text-slate-500">Loading today's classes...</p>
           ) : schedule.length === 0 ? (
-            <div className="p-12 text-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg flex-1 flex flex-col items-center justify-center">
-              <AlertCircle className="w-10 h-10 text-slate-300 mb-2" />
-              <p className="text-xs font-semibold">No classes scheduled for you today.</p>
-            </div>
+            <p className="rounded-lg border border-dashed border-slate-200 py-6 text-center text-sm font-semibold text-slate-400">
+              No classes today. For a workshop or training, start an event.
+            </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-50 text-slate-500 border-b border-pvpsit-border">
-                  <tr>
-                    <th className="py-2.5 px-4 font-semibold">Time</th>
-                    <th className="py-2.5 px-4 font-semibold">Subject</th>
-                    <th className="py-2.5 px-4 font-semibold">Section</th>
-                    {user?.role === 'ADMIN' && <th className="py-2.5 px-4 font-semibold">Faculty</th>}
-                    <th className="py-2.5 px-4 font-semibold text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pvpsit-border">
-                  {schedule.map((item) => {
-                    const status = getSlotStatus(item.startTime, item.endTime);
-                    return (
-                      <tr key={item._id} className="hover:bg-slate-50/40">
-                        <td className="py-3 px-4 font-bold text-slate-700 flex items-center">
-                          <Clock className="w-3.5 h-3.5 text-slate-400 mr-1.5" />
-                          {item.startTime} - {item.endTime}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-pvpsit-dark">
-                          {item.subjectId?.shortName || 'N/A'} <span className="text-slate-400 font-medium">({item.subjectId?.subjectName || 'No Subject'})</span>
-                          {item.laboratoryId && <span className="ml-1 text-[10px] font-bold text-slate-400">Lab: {item.laboratoryId.laboratoryName}</span>}
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-600">{item.section}</td>
-                        {user?.role === 'ADMIN' && (
-                          <td className="py-3 px-4 text-slate-600 font-medium">
-                            {item.facultyId?.fullName || 'Unassigned'}
-                          </td>
-                        )}
-                        <td className="py-3 px-4 text-right">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                            status === 'Completed' ? 'bg-slate-100 text-slate-500' :
-                            status === 'Active' ? 'bg-green-50 text-pvpsit-success border border-green-200 animate-pulse' :
-                            'bg-blue-50 text-pvpsit-blue border border-blue-100'
-                          }`}>
-                            {status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y divide-pvpsit-border">
+              {schedule.map((item) => {
+                const status = getSlotStatus(item.startTime, item.endTime);
+                return (
+                  <li key={item._id} className="flex items-center gap-4 py-3">
+                    <div className="flex w-40 shrink-0 items-center text-base font-bold text-slate-700">
+                      <Clock className="mr-2 h-4 w-4 text-slate-400" />
+                      {time12(item.startTime)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-base font-bold text-pvpsit-dark">
+                        {item.subjectId?.subjectName || 'No Subject'}
+                        <span className="ml-2 text-sm font-semibold text-slate-400">{item.subjectId?.shortName}</span>
+                      </div>
+                      <div className="truncate text-sm font-medium text-slate-500">
+                        Section {item.section}
+                        {venueOf(item) && <> · {venueOf(item)}</>}
+                        {isAdmin && <> · {item.facultyId?.fullName || 'Unassigned'}</>}
+                        <> · until {time12(item.endTime)}</>
+                      </div>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold uppercase ${statusStyle(status)}`}>
+                      {status}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </div>
+        </section>
 
-        {/* 4. THE NUMBERS, FOR WHOEVER WANTS THEM */}
-        <details className="bg-white rounded-xl border border-pvpsit-border p-4 shadow-sm" data-testid="today-numbers">
-          <summary className="cursor-pointer select-none font-bold text-pvpsit-blue text-sm flex items-center">
-            <TrendingUp className="w-4 h-4 mr-2" />
-            Today's numbers
-          </summary>
-          <div className="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Sessions taken</div>
-              <div className="text-lg font-bold text-pvpsit-dark mt-0.5">{stats.sessionsCount}</div>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Present</div>
-              <div className="text-lg font-bold text-pvpsit-success mt-0.5">{stats.presentCount}</div>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Absent</div>
-              <div className="text-lg font-bold text-pvpsit-danger mt-0.5">{stats.absentCount}</div>
-            </div>
-            <div className="bg-slate-50 p-3 rounded-lg border border-pvpsit-border">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Average attendance</div>
-              <div className="text-lg font-bold text-pvpsit-blue mt-0.5">{stats.averagePercentage}%</div>
-            </div>
-          </div>
-        </details>
-
-      </div>
-
-      {/* Grid container for recent sessions & activities */}
-      <div>
-        {/* 5. RECENT SESSIONS */}
-        <div className="min-w-0 bg-white rounded-xl border border-pvpsit-border p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold text-pvpsit-blue text-sm">Recent sessions</h3>
-            <button 
+        <section className="min-w-0 rounded-xl border border-pvpsit-border bg-white p-5 shadow-sm xl:col-span-2">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-base font-bold text-pvpsit-blue">Recent sessions</h2>
+            <button
               onClick={() => navigate('/view-attendance')}
-              className="text-xs font-bold text-pvpsit-blue hover:text-blue-700 flex items-center"
+              className="flex items-center text-sm font-bold text-pvpsit-blue hover:text-blue-700"
             >
               See all
-              <ArrowRight className="w-3.5 h-3.5 ml-1" />
+              <ArrowRight className="ml-1 h-4 w-4" />
             </button>
           </div>
 
           {loadingRecent ? (
-            <div className="p-12 text-center text-slate-500">
-              <div className="w-8 h-8 border-4 border-pvpsit-blue border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-              <span className="text-xs">Loading sessions...</span>
-            </div>
+            <p className="py-6 text-center text-sm text-slate-500">Loading sessions...</p>
           ) : recentSessions.length === 0 ? (
-            <div className="p-12 text-center text-slate-400 border-2 border-dashed border-slate-100 rounded-lg">
-              <AlertCircle className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <p className="text-xs font-semibold">No recent sessions found.</p>
-            </div>
+            <p className="rounded-lg border border-dashed border-slate-200 py-6 text-center text-sm font-semibold text-slate-400">
+              No sessions yet.
+            </p>
           ) : (
-            <div className="grid grid-cols-1 gap-4">
+            <ul className="divide-y divide-pvpsit-border">
               {recentSessions.slice(0, 5).map((session) => {
                 const present = session.presentCount || 0;
                 const pct = session.totalStudents > 0 ? Math.round((present / session.totalStudents) * 100) : 0;
-                
-                const timeStr = new Date(session.startTime).toLocaleTimeString('en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: true
-                });
-                const dateStr = new Date(session.startTime).toLocaleDateString('en-US', {
-                  month: 'short',
-                  day: 'numeric'
-                });
-
                 const isCustom = session.isCustom;
-
+                const dateStr = new Date(session.startTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
                 return (
-                  <div 
-                    key={session._id}
-                    onClick={() => navigate(`/view-attendance?sessionId=${session._id}&type=${isCustom ? 'custom' : 'regular'}`)}
-                    className="p-4 border border-pvpsit-border hover:border-pvpsit-blue hover:shadow-sm rounded-xl cursor-pointer transition-all flex items-center justify-between"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center space-x-2">
-                        <span className="text-[9px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded uppercase">
-                          {session.sessionCode}
-                        </span>
-                        {isCustom && (
-                          <span className="text-[8px] font-bold bg-orange-50 text-orange-600 px-1.5 py-0.5 rounded uppercase border border-orange-100">
-                            Event
+                  <li key={session._id}>
+                    <button
+                      onClick={() => navigate(`/view-attendance?sessionId=${session._id}&type=${isCustom ? 'custom' : 'regular'}`)}
+                      className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-slate-50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-base font-bold text-pvpsit-dark">
+                            {isCustom ? session.sessionTitle : (session.subjectId?.subjectName || 'No Subject')}
                           </span>
-                        )}
+                          {isCustom && (
+                            <span className="shrink-0 rounded border border-orange-100 bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-orange-600">Event</span>
+                          )}
+                        </div>
+                        <div className="truncate text-sm font-medium text-slate-500">
+                          {isCustom ? session.venue : `Section ${session.section}`} · {dateStr}, {formatTime(session.startTime)} · {present}/{session.totalStudents} present
+                        </div>
                       </div>
-                      <h4 className="text-sm font-bold text-pvpsit-dark">
-                        {isCustom ? session.sessionTitle : `${session.subjectId?.shortName || 'N/A'} - ${session.subjectId?.subjectName || 'No Subject'}`}
-                      </h4>
-                      <div className="flex items-center space-x-3 text-[11px] text-slate-500 font-semibold">
-                        <span>{isCustom ? `Venue: ${session.venue}` : `Sec ${session.section}`}</span>
-                        <span>•</span>
-                        <span>{dateStr} | {timeStr}</span>
-                        <span>•</span>
-                        <span>{session.totalStudents} students</span>
-                      </div>
-                    </div>
-
-                    <div className="text-right space-y-1">
-                      <span className="text-sm font-black text-pvpsit-blue">{pct}%</span>
-                      <div className="text-[9px] text-slate-400 font-bold uppercase">Rate</div>
-                      <div className="w-24 bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                        <div 
-                          className="bg-pvpsit-blue h-full rounded-full" 
-                          style={{ width: `${pct}%` }}
-                        ></div>
-                      </div>
-                    </div>
-                  </div>
+                      <span className="w-12 shrink-0 text-right text-base font-black text-pvpsit-blue">{pct}%</span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
-        </div>
-
+        </section>
       </div>
-
     </div>
   );
 };

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Ban, Trash, Upload, Plus } from 'lucide-react';
+import { Ban, Trash, Plus } from 'lucide-react';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { SpreadsheetImport } from '../../components/SpreadsheetImport';
 
 interface IBlocked {
   id: string;
@@ -112,70 +113,68 @@ export const BlockListTab: React.FC = () => {
   }, [items, query]);
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 xl:grid-cols-5 gap-4 xl:h-[calc(100dvh-260px)] xl:min-h-[400px]">
       {/* Left: add */}
-      <form onSubmit={handleAdd} className="min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-5 space-y-4 self-start">
+      <form onSubmit={handleAdd} className="xl:col-span-3 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-5 space-y-3 self-start xl:self-stretch xl:overflow-auto">
         <div className="flex items-center space-x-2 text-pvpsit-danger">
           <Ban className="w-5 h-5" />
           <h3 className="font-bold text-sm">Add to Block List</h3>
         </div>
-        <p className="text-xs text-slate-500 leading-relaxed">
-          Blocked roll numbers cannot scan in Regular or Custom attendance. They see "Student in Block List. Contact Faculty".
-        </p>
 
-        <div>
-          <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Roll numbers (one per line, or separated by commas)</label>
-          <textarea
-            rows={7}
-            className="w-full px-3 py-2 text-xs font-mono border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none focus:border-pvpsit-blue"
-            placeholder={'23501A0501\n23501A0502'}
-            value={text}
-            onChange={e => setText(e.target.value)}
-          />
-          <p className="text-[11px] text-slate-400 mt-1">{parseRolls(text).length} roll number(s) entered</p>
-        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="space-y-3 min-w-0">
+            <div>
+              <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Roll numbers (one per line, or separated by commas)</label>
+              <textarea
+                rows={5}
+                className="w-full px-3 py-2 text-xs font-mono border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none focus:border-pvpsit-blue"
+                placeholder={'23501A0501\n23501A0502'}
+                value={text}
+                onChange={e => setText(e.target.value)}
+              />
+              <p className="text-[11px] text-slate-400 mt-1">{parseRolls(text).length} roll number(s) entered</p>
+            </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Reason (optional)</label>
-          <input
-            type="text"
-            maxLength={200}
-            className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-            placeholder="e.g. Fee dues, disciplinary"
-            value={reason}
-            onChange={e => setReason(e.target.value)}
-          />
-        </div>
+            <div>
+              <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Reason (optional)</label>
+              <input
+                type="text"
+                maxLength={200}
+                className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                placeholder="e.g. Fee dues, disciplinary"
+                value={reason}
+                onChange={e => setReason(e.target.value)}
+              />
+            </div>
 
-        <button type="submit" disabled={busy} className="w-full flex items-center justify-center px-4 py-2 text-xs font-bold bg-pvpsit-danger hover:bg-red-700 disabled:opacity-60 text-white rounded-lg">
-          <Plus className="w-4 h-4 mr-1.5" /> Block these roll numbers
-        </button>
+            <button type="submit" disabled={busy} className="w-full flex items-center justify-center px-4 py-2 text-xs font-bold bg-pvpsit-danger hover:bg-red-700 disabled:opacity-60 text-white rounded-lg">
+              <Plus className="w-4 h-4 mr-1.5" /> Block these roll numbers
+            </button>
+          </div>
 
-        <div className="border-t border-slate-100 pt-4">
-          <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Or import from Excel</label>
-          <input
-            type="file"
-            accept=".xlsx,.xls"
-            disabled={busy}
-            onChange={handleFile}
-            className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white cursor-pointer file:mr-3 file:py-0.5 file:px-2 file:rounded file:border-0 file:text-[11px] file:font-semibold file:bg-blue-50 file:text-pvpsit-blue hover:file:bg-blue-100"
-          />
-          <p className="text-[11px] text-slate-400 mt-1 flex items-start">
-            <Upload className="w-3 h-3 mr-1 mt-0.5 shrink-0" />
-            Uses the "Roll Number" column (or column A if there is no header). The reason above applies to all imported rows.
-          </p>
+          <div className="space-y-2 min-w-0 sm:border-l sm:border-slate-100 sm:pl-5">
+            <label className="block text-xs font-semibold text-pvpsit-dark">Or import from Excel</label>
+            <SpreadsheetImport
+              compact
+              disabled={busy}
+              onFile={handleFile}
+              columns={['Roll Number']}
+              rows={[['23501A0501'], ['23501A0502']]}
+              note="If there is no header, column A is used. The reason on the left applies to all imported rows."
+            />
+          </div>
         </div>
       </form>
 
       {/* Right: list */}
-      <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden">
-        <div className="p-4 border-b border-pvpsit-border bg-slate-50 flex items-center justify-between gap-3">
+      <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden flex flex-col xl:h-full max-h-[70vh] xl:max-h-none">
+        <div className="p-3 border-b border-pvpsit-border bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <h3 className="font-bold text-pvpsit-blue text-sm">Blocked students ({items.length})</h3>
           <div className="flex items-center gap-2">
             <input
               type="text"
               placeholder="Search roll number or name"
-              className="px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white focus:outline-none w-full sm:w-56"
+              className="px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white focus:outline-none w-full sm:w-44"
               value={query}
               onChange={e => setQuery(e.target.value)}
             />
@@ -192,27 +191,27 @@ export const BlockListTab: React.FC = () => {
         ) : shown.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-400">{items.length === 0 ? 'No students are blocked.' : 'No matches.'}</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-auto flex-1 min-h-0">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 border-b border-pvpsit-border text-slate-600 font-semibold">
+              <thead className="bg-slate-50 sticky top-0 border-b border-pvpsit-border text-slate-600 font-semibold">
                 <tr>
-                  <th className="px-4 py-3">Roll Number</th>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Section</th>
-                  <th className="px-4 py-3">Reason</th>
-                  <th className="px-4 py-3">Added</th>
-                  <th className="px-4 py-3 text-right">Remove</th>
+                  <th className="px-3 py-2.5">Roll Number</th>
+                  <th className="px-3 py-2.5">Name</th>
+                  <th className="px-3 py-2.5 hidden 2xl:table-cell">Section</th>
+                  <th className="px-3 py-2.5">Reason</th>
+                  <th className="px-3 py-2.5 hidden 2xl:table-cell">Added</th>
+                  <th className="px-3 py-2.5 text-right">Remove</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {shown.map(i => (
                   <tr key={i.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5 font-semibold text-pvpsit-dark">{i.rollNumber}</td>
-                    <td className="px-4 py-2.5">{i.studentName || <span className="text-slate-400">Not in roster</span>}</td>
-                    <td className="px-4 py-2.5">{i.section || '-'}</td>
-                    <td className="px-4 py-2.5">{i.reason || '-'}</td>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{new Date(i.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2.5 text-right">
+                    <td className="px-3 py-2 font-semibold text-pvpsit-dark">{i.rollNumber}</td>
+                    <td className="px-3 py-2">{i.studentName || <span className="text-slate-400">Not in roster</span>}</td>
+                    <td className="px-3 py-2 hidden 2xl:table-cell">{i.section || '-'}</td>
+                    <td className="px-3 py-2">{i.reason || '-'}</td>
+                    <td className="px-3 py-2 whitespace-nowrap hidden 2xl:table-cell">{new Date(i.createdAt).toLocaleDateString()}</td>
+                    <td className="px-3 py-2 text-right">
                       <button onClick={() => setToRemove(i)} className="p-1.5 text-slate-400 hover:text-pvpsit-danger" title="Remove from block list" aria-label={`Remove ${i.rollNumber}`}>
                         <Trash className="w-4 h-4" />
                       </button>

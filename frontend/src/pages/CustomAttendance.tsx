@@ -11,6 +11,7 @@ import { ScanModeControl, ScanMode } from '../components/ScanModeControl';
 import { ManualEntryDialog, ManualEntryInfo } from '../components/ManualEntryDialog';
 import { useScanSettings } from '../hooks/useScanSettings';
 import { useLabelFilter, countStatuses } from '../hooks/useLabelFilter';
+import { StatusCounts, StatusFilter } from '../components/StatusCounts';
 import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
 import {
@@ -21,8 +22,11 @@ import {
   Clipboard
 } from 'lucide-react';
 import { MovementLogPanel } from '../components/MovementLogPanel';
-import { getCurrentAcademicYear, getAcademicYearOptions } from '../utils/academicYear';
+import { getCurrentAcademicYear } from '../utils/academicYear';
 import { useCurrentTerm } from '../hooks/useCurrentTerm';
+import { WorkshopList, WorkshopView } from '../components/Workshops';
+import { SpreadsheetImport } from '../components/SpreadsheetImport';
+import { formatTime } from '../utils/time';
 
 interface IStudentRoster {
   rollNumber: string;
@@ -37,6 +41,8 @@ interface IActiveCustomSession {
   startTime: string;
   totalStudents: number;
   scanMode?: ScanMode;
+  workshopId?: string;
+  dayNumber?: number;
   attendance: any[];
 }
 
@@ -63,21 +69,29 @@ const buildMovementHistory = (students: any[]): any[] => {
 
 export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => void }> = ({ onActiveChange }) => {
   const [session, setSession] = useState<IActiveCustomSession | null>(null);
+  // Workshops: events over several days. Taking a day opens the usual live screen; ending it returns to the workshop.
+  const [workshopId, setWorkshopId] = useState<string | null>(null);
+  const [workshopsKey, setWorkshopsKey] = useState(0);
+  const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
+  const dayOfWorkshop = useRef<string | null>(null);
+  useEffect(() => {
+    if (session) dayOfWorkshop.current = session.workshopId ?? null;
+    else if (dayOfWorkshop.current) {
+      setWorkshopId(dayOfWorkshop.current);
+      dayOfWorkshop.current = null;
+    }
+  }, [session]);
   useEffect(() => onActiveChange?.(!!session), [!!session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Setup form states
   const [sessionTitle, setSessionTitle] = useState('');
   const [venue, setVenue] = useState('Auditorium');
-  const [description, setDescription] = useState('');
   const [eventDate, setEventDate] = useState(new Date().toISOString().split('T')[0]);
   const [academicYear, setAcademicYear] = useState(getCurrentAcademicYear());
-  const [year, setYear] = useState('');
-  const [semester, setSemester] = useState('');
   const { term } = useCurrentTerm();
   useEffect(() => {
     if (term) setAcademicYear(term.academicYear);
   }, [term]);
-  const [section, setSection] = useState('');
   const [classYear, setClassYear] = useState('2');
   const [classSection, setClassSection] = useState('S1');
   const [rosterSource, setRosterSource] = useState<'class' | 'excel' | 'manual'>('class');
@@ -90,6 +104,7 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
   // Live session states
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(null);
   const [movementLog, setMovementLog] = useState<any[]>([]);
   const [blockedPopup, setBlockedPopup] = useState<BlockedScanInfo | null>(null);
   const [manualAsk, setManualAsk] = useState<ManualEntryInfo | null>(null);
@@ -308,16 +323,24 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
 
     setStarting(true);
     try {
+      if (endDate > eventDate) {
+        const made = await axios.post('/api/workshops', {
+          title: sessionTitle, venue, startDate: eventDate, endDate,
+          studentRoster, academicYear, scanMode: startMode
+        });
+        toast.success('Workshop created.');
+        setWorkshopId(made.data.data._id);
+        setWorkshopsKey((k) => k + 1);
+        setSessionTitle('');
+        setStudentRoster([]);
+        return;
+      }
       const res = await axios.post('/api/custom-attendance/start', {
         sessionTitle,
         venue,
-        description,
         eventDate,
         studentRoster,
         academicYear,
-        year: year ? Number(year) : undefined,
-        semester: semester ? Number(semester) : undefined,
-        section: section || undefined,
         scanMode: startMode
       });
       if (res.data.success) {
@@ -456,15 +479,25 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
 
   const filteredStudents = labelledStudents.filter(
     (std) =>
-      std.rollNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      std.studentName.toLowerCase().includes(searchQuery.toLowerCase())
+      (!statusFilter || std.status === statusFilter) &&
+      (std.rollNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        std.studentName.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   return (
     <div className="h-full">
-      {!session ? (
+      {!session && workshopId ? (
+        <WorkshopView
+          id={workshopId}
+          onBack={() => { setWorkshopId(null); setWorkshopsKey((k) => k + 1); }}
+          onGone={() => { setWorkshopId(null); setWorkshopsKey((k) => k + 1); }}
+          onStarted={(started) => { setSession(started); setMovementLog([]); setWorkshopId(null); }}
+        />
+      ) : !session ? (
         
         // --- STAGE 1: SETUP PANEL ---
+        <>
+        <WorkshopList onOpen={setWorkshopId} refreshKey={workshopsKey} />
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4">
             <h3 className="font-bold text-pvpsit-blue text-sm">About the event</h3>
@@ -481,9 +514,9 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Where *</label>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Venue *</label>
                   <input
                     type="text"
                     required
@@ -494,20 +527,32 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Date</label>
+                  <label htmlFor="event-date" className="block text-xs font-semibold text-pvpsit-dark mb-1">Start date</label>
                   <input
+                    id="event-date"
                     type="date"
                     className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                     value={eventDate}
-                    onChange={(e) => setEventDate(e.target.value)}
+                    onChange={(e) => { setEventDate(e.target.value); if (endDate < e.target.value) setEndDate(e.target.value); }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="event-end-date" className="block text-xs font-semibold text-pvpsit-dark mb-1">End date</label>
+                  <input
+                    id="event-end-date"
+                    type="date"
+                    min={eventDate}
+                    className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
                   />
                 </div>
               </div>
 
               <div className="border-t border-slate-100 pt-4 space-y-3">
-                <div className="text-xs font-semibold text-pvpsit-dark">Who is it for?</div>
-                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Who is it for">
-                  {([['class', 'A whole class'], ['excel', 'From a spreadsheet'], ['manual', 'Type them in']] as const).map(([key, label]) => (
+                <div className="text-xs font-semibold text-pvpsit-dark">Participants</div>
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Participants">
+                  {([['class', 'Add Existing'], ['excel', 'Import Students'], ['manual', 'Manually Enter']] as const).map(([key, label]) => (
                     <button
                       key={key}
                       type="button"
@@ -540,15 +585,12 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                     </button>
                   </div>
                 ) : rosterSource === 'excel' ? (
-                  <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-1">
-                    <input
-                      type="file"
-                      accept=".xlsx, .xls"
-                      onChange={handleExcelImport}
-                      className="w-full min-w-0 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-slate-200 file:text-slate-700 cursor-pointer"
-                    />
-                    <p className="text-[11px] text-slate-400">The sheet needs a Roll Number column and a Name column.</p>
-                  </div>
+                  <SpreadsheetImport
+                    compact
+                    onFile={handleExcelImport}
+                    columns={['Roll Number', 'Name']}
+                    rows={[['23501A0501', 'A. Kumar'], ['23501A0502', 'B. Rao']]}
+                  />
                 ) : (
                   <div className="p-4 bg-slate-50 border border-pvpsit-border rounded-lg space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -578,50 +620,6 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                 )}
               </div>
 
-              <details className="group" data-testid="event-more-options">
-                <summary className="cursor-pointer select-none text-xs font-bold text-pvpsit-blue">More options</summary>
-                <div className="mt-3 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 bg-slate-50 p-4 border border-pvpsit-border rounded-xl">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic year</label>
-                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)}>
-                        {getAcademicYearOptions().map((ay) => (<option key={ay} value={ay}>{ay}</option>))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Year</label>
-                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={year} onChange={(e) => setYear(e.target.value)}>
-                        <option value="">Any</option>
-                        <option value="2">2nd Year</option>
-                        <option value="3">3rd Year</option>
-                        <option value="4">4th Year</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Semester</label>
-                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={semester} onChange={(e) => setSemester(e.target.value)}>
-                        <option value="">Any</option>
-                        <option value="1">1st Sem</option>
-                        <option value="2">2nd Sem</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section</label>
-                      <select className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded-lg bg-white font-semibold focus:outline-none" value={section} onChange={(e) => setSection(e.target.value)}>
-                        <option value="">Any</option>
-                        <option value="S1">S1</option>
-                        <option value="S2">S2</option>
-                        <option value="S3">S3</option>
-                        <option value="S4">S4</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Note</label>
-                    <textarea className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none h-16" value={description} onChange={(e) => setDescription(e.target.value)} />
-                  </div>
-                </div>
-              </details>
             </div>
           </div>
 
@@ -663,10 +661,11 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
               disabled={starting || studentRoster.length === 0 || !sessionTitle.trim()}
               className="w-full mt-4 py-2.5 bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors disabled:bg-blue-300"
             >
-              START EVENT ATTENDANCE
+              {endDate > eventDate ? 'CREATE MULTI-DAY EVENT' : 'START EVENT ATTENDANCE'}
             </button>
           </div>
         </div>
+        </>
       ) : (
         
         // --- STAGE 2: LIVE ATTENDANCE DASHBOARD ---
@@ -675,9 +674,9 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
           <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div>
               <span className="text-[10px] font-bold text-pvpsit-blue uppercase tracking-wider">
-                Custom Session Code: {session.sessionCode}
+                Session ID: {session.sessionCode}
               </span>
-              <h2 className="text-lg font-bold text-pvpsit-dark mt-0.5">{session.sessionTitle}</h2>
+              <h2 className="text-lg font-bold text-pvpsit-dark mt-0.5">{session.sessionTitle}{session.dayNumber ? ` · Day ${session.dayNumber}` : ''}</h2>
               <p className="text-xs text-slate-500 font-semibold mt-0.5">Venue: {session.venue}</p>
             </div>
 
@@ -688,6 +687,12 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                 enabled={!!session && !showReviewModal}
               />
               <ScanModeControl value={session.scanMode || 'BOTH'} onChange={changeScanMode} locked={scanSettings.lockScanMode} label="Accepting" />
+              <StatusCounts
+                stats={shownStats}
+                active={statusFilter}
+                onChange={setStatusFilter}
+                totalLabel={labelFilter.active ? 'Filtered' : 'Total'}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
@@ -704,32 +709,13 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">{labelFilter.active ? 'Filtered Count' : 'Roster Count'}</span>
-              <span className="text-2xl font-bold text-pvpsit-dark mt-1">{shownStats.total}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-success">
-              <span className="text-[10px] font-bold text-pvpsit-success uppercase">Present</span>
-              <span className="text-2xl font-bold text-pvpsit-success mt-1">{shownStats.present}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-danger">
-              <span className="text-[10px] font-bold text-pvpsit-danger uppercase">Absent</span>
-              <span className="text-2xl font-bold text-pvpsit-danger mt-1">{shownStats.absent}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-warning">
-              <span className="text-[10px] font-bold text-pvpsit-warning uppercase">Away</span>
-              <span className="text-2xl font-bold text-pvpsit-warning mt-1">{shownStats.away}</span>
-            </div>
-          </div>
-
 
 
           {/* Live Scanner workspace splits */}
           <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 flex-1 overflow-hidden">
             <div className="flex-1 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border flex flex-col overflow-hidden">
               <div className="p-4 border-b border-pvpsit-border flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-bold text-pvpsit-blue text-sm"> Roster list</h3>
+                <h3 className="font-bold text-pvpsit-blue text-sm"> Student list</h3>
                 <div className="relative w-full sm:w-auto">
                   <input
                     type="text"
@@ -795,11 +781,14 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
                           </td>
                           <td className="px-4 py-3 font-semibold">{std.scans.length}</td>
                           <td className="px-4 py-3 text-slate-500">
-                            {std.lastScanTime ? new Date(std.lastScanTime).toLocaleTimeString() : '-'}
+                            {std.lastScanTime ? formatTime(std.lastScanTime) : '-'}
                           </td>
                         </tr>
                       );
                     })}
+                  {filteredStudents.length === 0 && (
+                      <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-400">No students match.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -834,7 +823,7 @@ export const CustomAttendance: React.FC<{ onActiveChange?: (active: boolean) => 
       {/* AWAY REVIEW DIALOG MODAL */}
       {showReviewModal && (
         <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="w-full max-w-2xl bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
+          <div className="w-full max-w-3xl bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border bg-red-50 flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-danger text-sm flex items-center">
                 <AlertCircle className="w-4 h-4 mr-2" />

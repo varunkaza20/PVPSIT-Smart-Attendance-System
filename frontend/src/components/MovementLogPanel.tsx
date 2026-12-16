@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ScanMethodIcon } from './ScanMethodIcon';
+import { formatTime } from '../utils/time';
 
 interface LogEntry {
   timestamp: string | Date;
@@ -60,7 +61,7 @@ export const MovementLogPanel: React.FC<{ entries: LogEntry[] }> = ({ entries })
           entries.map((log, idx) => (
             <div key={idx} className="text-[11px] border-b border-slate-100 pb-2.5 space-y-1">
               <div className="flex justify-between font-bold text-slate-400">
-                <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
+                <span>{formatTime(log.timestamp)}</span>
                 <span className="text-pvpsit-blue">{log.rollNumber}</span>
               </div>
               <div className="font-medium text-pvpsit-dark truncate">{log.studentName}</div>

@@ -3,6 +3,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Pencil, Trash, Tag } from 'lucide-react';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { SpreadsheetImport } from '../../components/SpreadsheetImport';
 import { changeLabel, ILabel } from './labelApi';
 
 /** Splits pasted text on new lines, commas, semicolons, tabs and spaces. */
@@ -15,6 +16,30 @@ export const LabelsTab: React.FC<{ labels: ILabel[]; reload: () => void }> = ({ 
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ from: string; to: string } | null>(null);
   const [toDelete, setToDelete] = useState<ILabel | null>(null);
+
+  /** Reads the Roll Number column of an Excel sheet and adds those roll numbers to the box above. */
+  const readSheet = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const XLSX = await import('xlsx');
+        const wb = XLSX.read(new Uint8Array(ev.target?.result as ArrayBuffer), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json<any>(wb.Sheets[wb.SheetNames[0]]);
+        const found = rows
+          .map((r) => String(r['Roll Number'] ?? r['Roll_Number'] ?? r['RollNo'] ?? r['ROLL NUMBER'] ?? r['Roll_No'] ?? '').trim())
+          .filter(Boolean);
+        if (!found.length) { toast.error('No "Roll Number" column was found in that sheet.'); return; }
+        setText((t) => parseRolls(`${t}\n${found.join('\n')}`).join('\n'));
+        toast.success(`Added ${found.length} roll numbers.`);
+      } catch {
+        toast.error('That file could not be read.');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
 
   const apply = async (action: 'assign' | 'unassign') => {
     const rollNumbers = parseRolls(text);
@@ -55,50 +80,66 @@ export const LabelsTab: React.FC<{ labels: ILabel[]; reload: () => void }> = ({ 
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-4 h-fit">
-        <h3 className="font-bold text-pvpsit-blue text-sm">Add or remove a label for many students</h3>
-        <div>
-          <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="label-name">Label</label>
-          <input
-            id="label-name"
-            list="existing-labels"
-            maxLength={30}
-            className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-            placeholder="Pick one or type a new one, e.g. Placement"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-          <datalist id="existing-labels">
-            {labels.map((l) => <option key={l.name} value={l.name} />)}
-          </datalist>
+    <div className={`grid grid-cols-1 xl:grid-cols-5 gap-4 ${'xl:h-[calc(100dvh-260px)] xl:min-h-[400px]'}`}>
+      <div className="xl:col-span-3 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border p-5 space-y-3 h-fit xl:h-full xl:overflow-auto">
+        <h3 className="font-bold text-sm text-pvpsit-blue">Add or remove a label for many students</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="space-y-3 min-w-0">
+            <div>
+              <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="label-name">Label</label>
+              <input
+                id="label-name"
+                list="existing-labels"
+                maxLength={30}
+                className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                placeholder="Pick one or type a new one, e.g. Placement"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+              <datalist id="existing-labels">
+                {labels.map((l) => <option key={l.name} value={l.name} />)}
+              </datalist>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="label-rolls">Roll numbers</label>
+              <textarea
+                id="label-rolls"
+                rows={6}
+                className="w-full px-3 py-2 text-xs font-mono border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                placeholder="Paste roll numbers, separated by new lines, commas or spaces"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end space-x-3">
+              <button type="button" disabled={busy} onClick={() => apply('unassign')} className="px-4 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 hover:bg-slate-100">
+                Remove label
+              </button>
+              <button type="button" disabled={busy} onClick={() => apply('assign')} className="px-4 py-2 text-xs font-bold bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg disabled:bg-blue-300">
+                Add label
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-500 font-semibold">
+              All faculty can see these labels, so avoid anything sensitive.
+            </p>
+          </div>
+
+          <div className="space-y-2 min-w-0 sm:border-l sm:border-slate-100 sm:pl-5">
+            <label className="block text-xs font-semibold text-pvpsit-dark">Or import from Excel</label>
+            <SpreadsheetImport
+              compact
+              disabled={busy}
+              onFile={readSheet}
+              columns={['Roll Number']}
+              rows={[['23501A0501'], ['23501A0502']]}
+              note="The roll numbers are added to the box on the left, so you can check them before choosing Add or Remove."
+            />
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="label-rolls">Roll numbers</label>
-          <textarea
-            id="label-rolls"
-            rows={8}
-            className="w-full px-3 py-2 text-xs font-mono border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-            placeholder="Paste roll numbers, separated by new lines, commas or spaces"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </div>
-        <div className="flex justify-end space-x-3">
-          <button type="button" disabled={busy} onClick={() => apply('unassign')} className="px-4 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 hover:bg-slate-100">
-            Remove label
-          </button>
-          <button type="button" disabled={busy} onClick={() => apply('assign')} className="px-4 py-2 text-xs font-bold bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg disabled:bg-blue-300">
-            Add label
-          </button>
-        </div>
-        <p className="text-[10px] text-slate-500 font-semibold">
-          All faculty can see these labels, so avoid anything sensitive.
-        </p>
       </div>
 
-      <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden h-fit">
-        <div className="p-4 border-b border-pvpsit-border">
+      <div className="xl:col-span-2 min-w-0 bg-pvpsit-card rounded-xl border border-pvpsit-border overflow-hidden h-fit xl:h-full flex flex-col">
+        <div className="p-3 border-b border-pvpsit-border shrink-0">
           <h3 className="font-bold text-pvpsit-blue text-sm">All labels ({labels.length})</h3>
         </div>
         {labels.length === 0 ? (
@@ -107,7 +148,7 @@ export const LabelsTab: React.FC<{ labels: ILabel[]; reload: () => void }> = ({ 
             No labels yet. A label is created when you first add it to a student.
           </div>
         ) : (
-          <ul className="divide-y divide-pvpsit-border max-h-[420px] overflow-auto">
+          <ul className="divide-y divide-pvpsit-border overflow-auto flex-1 min-h-0 max-h-[60vh] xl:max-h-none">
             {labels.map((l) => (
               <li key={l.name} className="px-4 py-3 flex items-center justify-between gap-3">
                 {editing?.from === l.name ? (

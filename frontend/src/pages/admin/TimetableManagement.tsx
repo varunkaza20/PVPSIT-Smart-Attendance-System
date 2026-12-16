@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { venueOf } from '../../utils/venue';
+import { courseTypeOf } from '../../utils/courseType';
 import axios from 'axios';
 import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import toast from 'react-hot-toast';
 import { 
   Plus, 
   Trash, 
+  Pencil,
   Clock, 
   Calendar, 
   User, 
@@ -12,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getCurrentAcademicYear, getAcademicYearOptions } from '../../utils/academicYear';
 import { ConfirmModal } from '../../components/ConfirmModal';
+import { SearchSelect } from '../../components/SearchSelect';
 import { useCurrentTerm } from '../../hooks/useCurrentTerm';
 
 interface ITimetable {
@@ -23,6 +27,7 @@ interface ITimetable {
   facultyId: { _id: string; fullName: string; employeeId: string };
   subjectId: { _id: string; subjectName: string; shortName: string; isLaboratory: boolean };
   laboratoryId?: { _id: string; laboratoryName: string };
+  venue?: string;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
@@ -37,25 +42,31 @@ interface IFaculty {
 
 interface ISubject {
   _id: string;
+  subjectCode?: string;
+  year?: number;
+  semester?: number;
   subjectName: string;
   shortName: string;
   isLaboratory: boolean;
-}
-
-interface ILaboratory {
-  _id: string;
-  laboratoryName: string;
+  courseType?: string;
 }
 
 // Time Slots Definitions
+const shortSlot = (label: string) => {
+  const [from, to] = label.split(' - ');
+  const part = (t: string) => ({ h: String(Number(t.split(':')[0])), ap: t.slice(-2) });
+  const f = part(from), t = part(to);
+  return f.ap === t.ap ? `${f.h}–${t.h} ${t.ap}` : `${f.h} ${f.ap}–${t.h} ${t.ap}`;
+};
+
 const TIME_SLOTS = [
-  { id: 1, label: '09:00 - 10:00', start: '09:00', end: '10:00', value: 60 },
-  { id: 2, label: '10:00 - 11:00', start: '10:00', end: '11:00', value: 60 },
-  { id: 3, label: '11:00 - 12:00', start: '11:00', end: '12:00', value: 60 },
-  { id: 4, label: '13:00 - 14:00', start: '13:00', end: '14:00', value: 60 },
-  { id: 5, label: '14:00 - 15:00', start: '14:00', end: '15:00', value: 60 },
-  { id: 6, label: '15:00 - 16:00', start: '15:00', end: '16:00', value: 60 },
-  { id: 7, label: '16:00 - 17:00', start: '16:00', end: '17:00', value: 60 }
+  { id: 1, label: '09:00 AM - 10:00 AM', start: '09:00', end: '10:00', value: 60 },
+  { id: 2, label: '10:00 AM - 11:00 AM', start: '10:00', end: '11:00', value: 60 },
+  { id: 3, label: '11:00 AM - 12:00 PM', start: '11:00', end: '12:00', value: 60 },
+  { id: 4, label: '01:00 PM - 02:00 PM', start: '13:00', end: '14:00', value: 60 },
+  { id: 5, label: '02:00 PM - 03:00 PM', start: '14:00', end: '15:00', value: 60 },
+  { id: 6, label: '03:00 PM - 04:00 PM', start: '15:00', end: '16:00', value: 60 },
+  { id: 7, label: '04:00 PM - 05:00 PM', start: '16:00', end: '17:00', value: 60 }
 ];
 
 const DAYS = [
@@ -71,7 +82,6 @@ export const TimetableManagement: React.FC = () => {
   const [timetable, setTimetable] = useState<ITimetable[]>([]);
   const [faculties, setFaculties] = useState<IFaculty[]>([]);
   const [subjects, setSubjects] = useState<ISubject[]>([]);
-  const [laboratories, setLaboratories] = useState<ILaboratory[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
 
@@ -88,7 +98,7 @@ export const TimetableManagement: React.FC = () => {
   });
   const { term } = useCurrentTerm();
   // Elective groups of the chosen year and term: each one is a "section" of its own
-  const [groups, setGroups] = useState<{ _id: string; name: string; subject: { _id: string }; faculty: { _id: string } }[]>([]);
+  const [groups, setGroups] = useState<{ _id: string; name: string; subject: { _id: string } }[]>([]);
   useEffect(() => {
     let live = true;
     axios
@@ -109,10 +119,12 @@ export const TimetableManagement: React.FC = () => {
 
   // Modal form states
   const [targetCell, setTargetCell] = useState<{ dayId: number; slotId: number } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
+    dayId: 1,
     facultyId: '',
     subjectId: '',
-    laboratoryId: '',
+    venue: '',
     startSlotId: 1,
     endSlotId: 1
   });
@@ -120,17 +132,15 @@ export const TimetableManagement: React.FC = () => {
   const fetchData = async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const [tRes, fRes, sRes, lRes] = await Promise.all([
+      const [tRes, fRes, sRes] = await Promise.all([
         axios.get('/api/admin/timetable'),
         axios.get('/api/admin/faculty'),
-        axios.get('/api/admin/subjects'),
-        axios.get('/api/admin/laboratories')
+        axios.get('/api/admin/subjects')
       ]);
 
       if (tRes.data.success) setTimetable(tRes.data.data);
       if (fRes.data.success) setFaculties(fRes.data.data);
       if (sRes.data.success) setSubjects(sRes.data.data);
-      if (lRes.data.success) setLaboratories(lRes.data.data);
     } catch (err) {
       toast.error('Failed to load timetable parameters.');
     } finally {
@@ -142,14 +152,6 @@ export const TimetableManagement: React.FC = () => {
     fetchData();
   }, []);
   useRefreshOnFocus(() => fetchData(true));
-
-  // Pre-fill fields when selecting subject in form
-  useEffect(() => {
-    const selectedSub = subjects.find(s => s._id === formData.subjectId);
-    if (selectedSub && !selectedSub.isLaboratory) {
-      setFormData(prev => ({ ...prev, laboratoryId: '' }));
-    }
-  }, [formData.subjectId, subjects]);
 
   const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.stopPropagation(); // prevent opening create modal on grid cell click
@@ -176,12 +178,31 @@ export const TimetableManagement: React.FC = () => {
 
   const handleOpenCell = (dayId: number, slotId: number) => {
     setTargetCell({ dayId, slotId });
+    setEditingId(null);
     setFormData({
-      facultyId: activeGroup?.faculty?._id || faculties[0]?._id || '',
+      dayId,
+      facultyId: faculties[0]?._id || '',
       subjectId: activeGroup?.subject?._id || subjects[0]?._id || '',
-      laboratoryId: '',
+      venue: '',
       startSlotId: slotId,
       endSlotId: slotId
+    });
+    setShowModal(true);
+  };
+
+  // Open an existing class so every part of it can be changed
+  const handleOpenEntry = (entry: ITimetable) => {
+    const startId = TIME_SLOTS.find((t) => t.start === entry.startTime)?.id || 1;
+    const endId = TIME_SLOTS.find((t) => t.end === entry.endTime)?.id || startId;
+    setTargetCell({ dayId: entry.dayOfWeek, slotId: startId });
+    setEditingId(entry._id);
+    setFormData({
+      dayId: entry.dayOfWeek,
+      facultyId: entry.facultyId?._id || '',
+      subjectId: entry.subjectId?._id || '',
+      venue: venueOf(entry),
+      startSlotId: startId,
+      endSlotId: endId
     });
     setShowModal(true);
   };
@@ -197,6 +218,10 @@ export const TimetableManagement: React.FC = () => {
       toast.error('Invalid slot range.');
       return;
     }
+    if (!formData.subjectId) {
+      toast.error('Choose a subject.');
+      return;
+    }
 
     if (startSlot.id > endSlot.id) {
       toast.error('Start slot cannot be after end slot.');
@@ -205,14 +230,14 @@ export const TimetableManagement: React.FC = () => {
 
     // Check if slot range spans across Lunch Break (between Slot 3 [11:00-12:00] and Slot 4 [13:00-14:00])
     if (startSlot.id <= 3 && endSlot.id >= 4) {
-      toast.error('Allocations cannot span across the 12:00 - 13:00 Lunch Break. Please split them into separate morning and afternoon entries.');
+      toast.error('Allocations cannot span across the 12:00 PM - 01:00 PM Lunch Break. Please split them into separate morning and afternoon entries.');
       return;
     }
 
     // The grid shows one class per period, so a longer class must not run into another
     for (let i = startSlot.id; i <= endSlot.id; i++) {
       const slot = TIME_SLOTS.find(ts => ts.id === i)!;
-      const taken = getSlotAllocation(targetCell.dayId, slot);
+      const taken = getSlotAllocation(Number(formData.dayId), slot, editingId);
       if (taken) {
         toast.error(`${slot.label} already has ${taken.subjectId?.shortName || 'a class'}. Remove it first.`);
         return;
@@ -234,32 +259,34 @@ export const TimetableManagement: React.FC = () => {
       section: filters.section,
       facultyId: formData.facultyId,
       subjectId: formData.subjectId,
-      dayOfWeek: targetCell.dayId,
+      dayOfWeek: Number(formData.dayId),
       startTime: startSlot.start,
       endTime: endSlot.end,
       duration: totalDuration
     };
 
-    if (formData.laboratoryId) {
-      payload.laboratoryId = formData.laboratoryId;
-    }
+    // Always sent, so clearing the box removes an old venue
+    payload.venue = formData.venue.trim();
 
     try {
-      const res = await axios.post('/api/admin/timetable', payload);
+      const res = editingId
+        ? await axios.put(`/api/admin/timetable/${editingId}`, payload)
+        : await axios.post('/api/admin/timetable', payload);
       if (res.data.success) {
-        toast.success('Timetable slot added successfully.');
+        toast.success(editingId ? 'Timetable slot updated.' : 'Timetable slot added successfully.');
         setShowModal(false);
         fetchData();
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to add timetable slot.');
+      toast.error(err.response?.data?.message || (editingId ? 'Failed to update timetable slot.' : 'Failed to add timetable slot.'));
     }
   };
 
   // Helper to retrieve matching schedule for a day and standard slot column
-  const getSlotAllocation = (dayId: number, slot: typeof TIME_SLOTS[0]) => {
+  const getSlotAllocation = (dayId: number, slot: typeof TIME_SLOTS[0], ignoreId?: string | null) => {
     return timetable.find(entry => {
       if (
+        entry._id !== ignoreId &&
         entry.academicYear === filters.academicYear &&
         entry.year === filters.year &&
         entry.semester === filters.semester &&
@@ -278,25 +305,29 @@ export const TimetableManagement: React.FC = () => {
     });
   };
 
+  // Subjects of the class being scheduled come first, then the rest
+  const subjectOptions = subjects
+    .map((s) => ({
+      value: s._id,
+      label: `${s.subjectName} (${s.shortName})${` [${courseTypeOf(s)==='CORE'?'Core':courseTypeOf(s)}]`}`,
+      keywords: `${s.subjectCode || ''} ${s.shortName}`,
+      hint: s.subjectCode,
+      mine: s.year === filters.year && s.semester === filters.semester
+    }))
+    .sort((a, b) => Number(b.mine) - Number(a.mine));
+
   return (
     <div className="space-y-6">
       
-      {/* HEADER SECTION */}
-      <div className="flex items-center justify-between border-b border-pvpsit-border pb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-pvpsit-blue">Timetable Scheduler</h1>
-          <p className="text-xs text-slate-500 mt-1">Configure slot allocations and lab sessions.</p>
-        </div>
-      </div>
-
-      {/* FILTER CONTROLS */}
-      <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-          <div>
+      {/* HEADING AND FILTERS ON ONE ROW */}
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-pvpsit-border pb-4">
+        <h1 className="text-2xl font-bold text-pvpsit-blue">Timetable Scheduler</h1>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[9rem]">
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Academic Year</label>
             <select
               aria-label="Academic year"
-              className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+              className="w-full px-3 py-1.5 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
               value={filters.academicYear}
               onChange={(e) => setFilters({ ...filters, academicYear: e.target.value })}
             >
@@ -305,10 +336,10 @@ export const TimetableManagement: React.FC = () => {
               ))}
             </select>
           </div>
-          <div>
+          <div className="min-w-[9rem]">
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Class Year</label>
             <select
-              className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+              className="w-full px-3 py-1.5 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
               value={filters.year}
               onChange={(e) => setFilters({ ...filters, year: Number(e.target.value) })}
             >
@@ -317,10 +348,10 @@ export const TimetableManagement: React.FC = () => {
               <option value={4}>IV Year (Seniors)</option>
             </select>
           </div>
-          <div>
+          <div className="min-w-[9rem]">
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Semester</label>
             <select
-              className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+              className="w-full px-3 py-1.5 text-sm border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
               value={filters.semester}
               onChange={(e) => setFilters({ ...filters, semester: Number(e.target.value) })}
             >
@@ -328,10 +359,10 @@ export const TimetableManagement: React.FC = () => {
               <option value={2}>Semester 2</option>
             </select>
           </div>
-          <div>
+          <div className="min-w-[9rem]">
             <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Section Group</label>
             <select
-              className="w-full px-3 py-2 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
+              className="w-full px-3 py-1.5 text-sm border border-pvpsit-border rounded-lg bg-slate-50"
               value={filters.section}
               onChange={(e) => setFilters({ ...filters, section: e.target.value })}
             >
@@ -372,8 +403,8 @@ export const TimetableManagement: React.FC = () => {
                   <th className="px-3 py-4 w-28 text-left bg-slate-100">Day</th>
                   {TIME_SLOTS.map((ts, idx) => (
                     <React.Fragment key={ts.id}>
-                      {idx === 3 && <th className="px-2 py-4 bg-slate-100 w-24">12:00 - 13:00</th>}
-                      <th className="px-4 py-4 min-w-[120px]">{ts.label}</th>
+                      {idx === 3 && <th className="px-2 py-4 bg-slate-100 w-24 whitespace-nowrap" aria-label="12:00 PM - 01:00 PM">12–1 PM</th>}
+                      <th className="px-4 py-3 min-w-[110px] whitespace-nowrap" aria-label={ts.label}>{shortSlot(ts.label)}</th>
                     </React.Fragment>
                   ))}
                 </tr>
@@ -415,7 +446,10 @@ export const TimetableManagement: React.FC = () => {
                               colSpan={colSpan}
                               className="p-1.5"
                             >
-                              <div className={`group relative p-2.5 rounded-lg border text-left shadow-sm flex flex-col justify-between h-20 transition-all ${
+                              <div
+                                data-testid="timetable-entry"
+                                onClick={() => handleOpenEntry(entry)}
+                                className={`group relative p-2.5 rounded-lg border text-left shadow-sm flex flex-col justify-between h-20 transition-all cursor-pointer hover:shadow-md ${
                                 entry.subjectId?.isLaboratory 
                                   ? 'bg-amber-50/80 border-amber-200 text-amber-900' 
                                   : 'bg-blue-50/80 border-blue-200 text-pvpsit-blue'
@@ -426,6 +460,15 @@ export const TimetableManagement: React.FC = () => {
                                       <BookOpen className="w-3.5 h-3.5 mr-1 text-slate-400 shrink-0" />
                                       {entry.subjectId?.shortName || 'Subject'}
                                     </span>
+                                    <span className="flex items-center shrink-0">
+                                    <button
+                                      onClick={(e) => { e.stopPropagation(); handleOpenEntry(entry); }}
+                                      className="p-1 text-slate-400 hover:text-pvpsit-blue rounded hover:bg-white/70 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+                                      title="Edit this class"
+                                      aria-label="Edit this class"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
                                     <button
                                       onClick={(e) => handleDeleteClick(entry._id, e)}
                                       className="p-1 text-slate-400 hover:text-pvpsit-danger rounded hover:bg-white/70 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
@@ -433,6 +476,7 @@ export const TimetableManagement: React.FC = () => {
                                     >
                                       <Trash className="w-3 h-3" />
                                     </button>
+                                    </span>
                                   </div>
                                   <div className="text-[10px] font-semibold text-slate-600 flex items-center truncate">
                                     <User className="w-3 h-3 mr-1 text-slate-400 shrink-0" />
@@ -440,9 +484,9 @@ export const TimetableManagement: React.FC = () => {
                                   </div>
                                 </div>
                                 
-                                {entry.laboratoryId && (
+                                {venueOf(entry) && (
                                   <span className="text-[9px] font-bold px-1.5 py-0.5 bg-white border border-amber-200 rounded self-start truncate mt-1">
-                                    {entry.laboratoryId.laboratoryName}
+                                    {venueOf(entry)}
                                   </span>
                                 )}
                               </div>
@@ -482,7 +526,7 @@ export const TimetableManagement: React.FC = () => {
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
               <h3 className="font-bold text-pvpsit-blue flex items-center text-sm">
                 <Calendar className="w-4 h-4 mr-2" />
-                Assign Class Allocation Slot
+                {editingId ? 'Edit Class Slot' : 'Assign Class Allocation Slot'}
               </h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
             </div>
@@ -510,31 +554,37 @@ export const TimetableManagement: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Select Subject *</label>
+                <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="tt-day">Day *</label>
                 <select
-                  required
-                  disabled={!!activeGroup}
-                  className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none disabled:bg-slate-100"
-                  value={formData.subjectId}
-                  onChange={(e) => setFormData({ ...formData, subjectId: e.target.value })}
+                  id="tt-day"
+                  className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
+                  value={formData.dayId}
+                  onChange={(e) => setFormData({ ...formData, dayId: Number(e.target.value) })}
                 >
-                  {subjects
-                    .filter(s => s.isLaboratory || !formData.laboratoryId) // logical safeguards
-                    .map(s => (
-                      <option key={s._id} value={s._id}>
-                        {s.subjectName} ({s.shortName}) {s.isLaboratory ? ' [Laboratory]' : ' [Theory]'}
-                      </option>
-                    ))}
+                  {DAYS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="tt-subject">Select Subject *</label>
+                <SearchSelect
+                  id="tt-subject"
+                  testId="subject-search"
+                  placeholder="Type a subject name or code..."
+                  disabled={!!activeGroup}
+                  value={formData.subjectId}
+                  onChange={(id) => setFormData({ ...formData, subjectId: id })}
+                  options={subjectOptions}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Assigned Faculty Member *</label>
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="tt-faculty">Assigned Faculty Member *</label>
                   <select
+                    id="tt-faculty"
                     required
-                    disabled={!!activeGroup}
-                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none disabled:bg-slate-100"
+                    className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
                     value={formData.facultyId}
                     onChange={(e) => setFormData({ ...formData, facultyId: e.target.value })}
                   >
@@ -546,19 +596,16 @@ export const TimetableManagement: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1">Laboratory Venue (Optional)</label>
-                  <select
+                  <label className="block text-xs font-semibold text-pvpsit-dark mb-1" htmlFor="tt-venue">Venue (Optional)</label>
+                  <input
+                    id="tt-venue"
+                    type="text"
+                    maxLength={80}
+                    placeholder="e.g. Room 204 or CSE Lab 2"
                     className="w-full px-3 py-2 text-xs border border-pvpsit-border rounded-lg bg-slate-50 focus:outline-none"
-                    value={formData.laboratoryId}
-                    onChange={(e) => setFormData({ ...formData, laboratoryId: e.target.value })}
-                  >
-                    <option value="">None (Theory classroom)</option>
-                    {laboratories.map(l => (
-                      <option key={l._id} value={l._id}>
-                        {l.laboratoryName}
-                      </option>
-                    ))}
-                  </select>
+                    value={formData.venue}
+                    onChange={(e) => setFormData({ ...formData, venue: e.target.value })}
+                  />
                 </div>
               </div>
 
@@ -569,11 +616,12 @@ export const TimetableManagement: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">Start Time Slot</label>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1" htmlFor="tt-start">Start Time Slot</label>
                     <select
+                      id="tt-start"
                       className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded bg-white"
                       value={formData.startSlotId}
-                      onChange={(e) => setFormData({ ...formData, startSlotId: Number(e.target.value) })}
+                      onChange={(e) => { const v = Number(e.target.value); setFormData({ ...formData, startSlotId: v, endSlotId: Math.max(formData.endSlotId, v) }); }}
                     >
                       {TIME_SLOTS.map(ts => (
                         <option key={ts.id} value={ts.id}>{ts.label}</option>
@@ -581,8 +629,9 @@ export const TimetableManagement: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1">End Time Slot</label>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase mb-1" htmlFor="tt-end">End Time Slot</label>
                     <select
+                      id="tt-end"
                       className="w-full px-3 py-1.5 text-xs border border-pvpsit-border rounded bg-white"
                       value={formData.endSlotId}
                       onChange={(e) => setFormData({ ...formData, endSlotId: Number(e.target.value) })}
@@ -595,7 +644,7 @@ export const TimetableManagement: React.FC = () => {
                 </div>
                 
                 <p className="text-[10px] text-slate-400 font-medium">
-                  * Select contiguous slots (e.g. 09:00 - 12:00) to schedule multi-hour laboratory sessions.
+                  * Select contiguous slots (e.g. 09:00 AM - 12:00 PM) to schedule multi-hour laboratory sessions.
                 </p>
               </div>
 
@@ -611,7 +660,7 @@ export const TimetableManagement: React.FC = () => {
                   type="submit"
                   className="px-4 py-2 text-xs font-semibold bg-pvpsit-blue hover:bg-blue-700 text-white rounded-lg"
                 >
-                  Assign to Grid
+                  {editingId ? 'Save Changes' : 'Assign to Grid'}
                 </button>
               </div>
             </form>

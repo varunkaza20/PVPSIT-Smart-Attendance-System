@@ -35,7 +35,7 @@ export interface IAttendanceSession {
   subjectId?: ISubject; // optional to accommodate custom sessions
   sessionTitle?: string; // for custom sessions
   description?: string; // for custom sessions
-  venue?: string; // for custom sessions
+  venue?: string; // where it was held
   laboratoryId?: { _id: string; laboratoryName: string };
   academicYear?: string;
   year?: number;

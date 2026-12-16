@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Upload, Info } from 'lucide-react';
+import { SpreadsheetImport } from '../../components/SpreadsheetImport';
 import { useCurrentTerm } from '../../hooks/useCurrentTerm';
 
 /** Add students to the college list from an Excel sheet. */
@@ -66,22 +67,15 @@ export const ImportTab: React.FC = () => {
             <h3 className="font-bold text-sm">Add students from a spreadsheet</h3>
           </div>
 
-          <p className="text-xs text-slate-500 leading-relaxed font-medium">
-            Upload an Excel sheet with a Roll Number, Name and Section column. New students are added and existing ones are updated.
-          </p>
-
-          <div className="border-2 border-dashed border-slate-200 hover:border-pvpsit-blue/50 rounded-xl p-8 text-center cursor-pointer relative bg-slate-50 transition-colors">
-            <input
-              type="file"
-              accept=".xlsx, .xls"
-              onChange={handleFileChange}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            />
-            <Upload className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-            <span className="text-xs font-semibold text-slate-600 block">
-              {excelFile ? excelFile.name : 'Select or drop student Excel file (.xlsx / .xls)'}
-            </span>
-          </div>
+          <SpreadsheetImport
+            onFile={handleFileChange}
+            fileName={excelFile?.name}
+            prompt="Select or drop student Excel file (.xlsx / .xls)"
+            columns={['Roll Number', 'Name', 'Section']}
+            rows={[['23501A0501', 'A. Kumar', 'S1'], ['23501A0502', 'B. Rao', 'S2']]}
+            ariaLabel="Student spreadsheet"
+            tableTestId="import-example"
+          />
 
           {uploading && (
             <div className="flex items-center justify-center p-3 bg-blue-50 border border-blue-200 text-pvpsit-blue rounded-lg text-xs font-bold space-x-2">
@@ -118,7 +112,7 @@ export const ImportTab: React.FC = () => {
         <div className="modal-overlay fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
           <div className="w-full max-w-md bg-white rounded-xl border border-pvpsit-border shadow-md overflow-hidden">
             <div className="px-6 py-4 border-b border-pvpsit-border flex items-center justify-between">
-              <h3 className="font-bold text-pvpsit-blue text-sm">Enter Roster Metadata</h3>
+              <h3 className="font-bold text-pvpsit-blue text-sm">Enter Import Details</h3>
               <button
                 type="button"
                 onClick={() => { setShowUploadPromptModal(false); setExcelFile(null); }}

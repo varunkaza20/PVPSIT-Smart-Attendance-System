@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { venueOf } from '../utils/venue';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import type { Socket } from 'socket.io-client';
@@ -11,6 +12,7 @@ import { ScanModeControl, ScanMode } from '../components/ScanModeControl';
 import { ManualEntryDialog, ManualEntryInfo } from '../components/ManualEntryDialog';
 import { useScanSettings } from '../hooks/useScanSettings';
 import { useLabelFilter, countStatuses } from '../hooks/useLabelFilter';
+import { StatusCounts, StatusFilter } from '../components/StatusCounts';
 import { LabelFilterBar, LabelBadges } from '../components/Labels';
 import { defaultDecision, reviewDetail } from '../utils/reviewReason';
 import { useCurrentTerm } from '../hooks/useCurrentTerm';
@@ -21,6 +23,7 @@ import {
   Search
 } from 'lucide-react';
 import { MovementLogPanel } from '../components/MovementLogPanel';
+import { formatTime, time12 } from '../utils/time';
 
 interface ITimetable {
   _id: string;
@@ -29,6 +32,7 @@ interface ITimetable {
   section: string;
   subjectId: { _id: string; subjectName: string; shortName: string };
   laboratoryId?: { _id: string; laboratoryName: string };
+  venue?: string;
   startTime: string;
   endTime: string;
   duration: number;
@@ -59,6 +63,7 @@ interface IActiveSession {
   startTime: string;
   subjectId: { subjectName: string; shortName: string };
   laboratoryId?: { laboratoryName: string };
+  venue?: string;
   section: string;
   year: number;
   semester: number;
@@ -116,7 +121,7 @@ const ClassCard: React.FC<{ slot: ITimetable; selected?: boolean; badge?: string
       <div className="min-w-0">
         <div className="text-sm font-bold text-pvpsit-dark">{slot.subjectId.subjectName}</div>
         <div className="mt-0.5 text-xs font-semibold text-slate-500">
-          {slot.startTime} - {slot.endTime} | {/^S\d+$/.test(slot.section) ? `Section ${slot.section.slice(1)}` : `Elective ${slot.section}`} | {slot.laboratoryId ? slot.laboratoryId.laboratoryName : 'Theory'}
+          {time12(slot.startTime)} - {time12(slot.endTime)} | {/^S\d+$/.test(slot.section) ? `Section ${slot.section.slice(1)}` : `Elective ${slot.section}`} | {venueOf(slot) || 'No venue'}
         </div>
         {slot.facultyId?.fullName && <div className="mt-0.5 text-[11px] text-slate-400">{slot.facultyId.fullName}</div>}
       </div>
@@ -157,6 +162,7 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
 
   // Stage 2 (Live Session) states
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(null);
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
   const [movementLog, setMovementLog] = useState<IMovementLog[]>([]);
   const [blockedPopup, setBlockedPopup] = useState<BlockedScanInfo | null>(null);
@@ -524,8 +530,9 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
 
   const filteredStudents = labelledStudents.filter(
     (std) =>
-      std.rollNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      std.studentName.toLowerCase().includes(searchQuery.toLowerCase())
+      (!statusFilter || std.status === statusFilter) &&
+      (std.rollNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        std.studentName.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   return (
@@ -533,12 +540,7 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
       {!session ? (
         
         // --- STAGE 1: SETUP PANEL ---
-        <div className="max-w-2xl mx-auto space-y-6">
-          <div className="border-b border-pvpsit-border pb-4">
-            <h1 className="text-2xl font-bold text-pvpsit-blue">Take class attendance</h1>
-            <p className="text-xs text-slate-500 mt-1">Check the class below, then start.</p>
-          </div>
-
+        <div className="max-w-3xl mx-auto space-y-6">
           <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-6 space-y-5">
             {loadingSchedule ? (
               <div className="p-6 text-center text-slate-500">Finding your classes...</div>
@@ -600,13 +602,13 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
           <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div>
               <span className="text-[10px] font-bold text-pvpsit-blue uppercase tracking-wider">
-                Session Code: {session.sessionCode}
+                Session ID: {session.sessionCode}
               </span>
               <h2 className="text-lg font-bold text-pvpsit-dark mt-0.5">
                 {session.subjectId.shortName} - {session.subjectId.subjectName}
               </h2>
               <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                Section {session.section} | {session.laboratoryId?.laboratoryName || 'Theory Lecture Room'}
+                Section {session.section} | {venueOf(session) || 'Venue not set'}
               </p>
             </div>
 
@@ -617,6 +619,12 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
                 enabled={!!session && !showReviewModal}
               />
               <ScanModeControl value={session.scanMode || 'BOTH'} onChange={changeScanMode} locked={scanSettings.lockScanMode} label="Accepting" />
+              <StatusCounts
+                stats={shownStats}
+                active={statusFilter}
+                onChange={setStatusFilter}
+                totalLabel={labelFilter.active ? 'Filtered' : 'Total'}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-3 sm:gap-6">
@@ -633,26 +641,6 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
               <span className="px-3 py-1.5 bg-green-50 text-pvpsit-success border border-green-200 text-xs font-bold rounded-lg animate-pulse">
                 ACTIVE SCANNING
               </span>
-            </div>
-          </div>
-
-          {/* Stats Bar */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">{labelFilter.active ? 'Filtered Count' : 'Roster Count'}</span>
-              <span className="text-2xl font-bold text-pvpsit-dark mt-1">{shownStats.total}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-success">
-              <span className="text-[10px] font-bold text-pvpsit-success uppercase">Present</span>
-              <span className="text-2xl font-bold text-pvpsit-success mt-1">{shownStats.present}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-danger">
-              <span className="text-[10px] font-bold text-pvpsit-danger uppercase">Absent</span>
-              <span className="text-2xl font-bold text-pvpsit-danger mt-1">{shownStats.absent}</span>
-            </div>
-            <div className="bg-pvpsit-card rounded-xl border border-pvpsit-border p-4 flex flex-col justify-between border-l-4 border-l-pvpsit-warning">
-              <span className="text-[10px] font-bold text-pvpsit-warning uppercase">Away</span>
-              <span className="text-2xl font-bold text-pvpsit-warning mt-1">{shownStats.away}</span>
             </div>
           </div>
 
@@ -733,12 +721,15 @@ export const RegularAttendance: React.FC<{ onActiveChange?: (active: boolean) =>
                           </td>
                           <td className="px-4 py-3 font-semibold">{std.scans.length}</td>
                           <td className="px-4 py-3 text-slate-500">
-                            {std.scans.length ? new Date(std.scans[std.scans.length - 1].timestamp).toLocaleTimeString() : '-'}
+                            {std.scans.length ? formatTime(std.scans[std.scans.length - 1].timestamp) : '-'}
                           </td>
                           <td className="px-4 py-3 text-slate-600">{std.totalAwayMinutes} mins</td>
                         </tr>
                       );
                     })}
+                  {filteredStudents.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">No students match.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>

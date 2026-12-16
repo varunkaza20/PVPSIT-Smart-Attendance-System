@@ -41,7 +41,6 @@ const FacultyManagement = page(() => import('./pages/admin/FacultyManagement'), 
 const StudentManagement = page(() => import('./pages/admin/StudentManagement'), 'StudentManagement');
 const SubjectManagement = page(() => import('./pages/admin/SubjectManagement'), 'SubjectManagement');
 const TimetableManagement = page(() => import('./pages/admin/TimetableManagement'), 'TimetableManagement');
-const ElectiveGroups = page(() => import('./pages/admin/ElectiveGroups'), 'ElectiveGroups');
 
 const PageLoading: React.FC = () => (
   <div className="flex items-center justify-center py-24" role="status" aria-label="Loading">
@@ -189,14 +188,7 @@ const App: React.FC = () => {
               </PrivateRoute>
             }
           />
-          <Route
-            path="/admin/elective-groups"
-            element={
-              <PrivateRoute allowedRoles={['ADMIN']}>
-                <ElectiveGroups />
-              </PrivateRoute>
-            }
-          />
+          <Route path="/admin/elective-groups" element={<Navigate to="/admin/subjects" replace />} />
           <Route
             path="/admin/timetable"
             element={

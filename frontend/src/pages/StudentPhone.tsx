@@ -13,6 +13,7 @@ import {
   saveDevice,
   unsupportedReason
 } from '../utils/phoneKey';
+import { formatTime } from '../utils/time';
 
 type Stage = 'checking' | 'unsupported' | 'register' | 'waiting' | 'ready';
 interface StampInfo {
@@ -27,7 +28,7 @@ const POLL_MS = 20000;
 /** The server accepts the last stamp for a short time after a new one starts */
 const GRACE_MS = 25000;
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { hour12: false });
+const clock = (ms: number) => formatTime(ms);
 
 const drawQr = (canvas: HTMLCanvasElement, text: string) => {
   const qr = qrcode(0, 'M');

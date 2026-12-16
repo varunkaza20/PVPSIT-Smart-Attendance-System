@@ -3,6 +3,7 @@ import { ReportTab } from '../types/reports';
 import { SubjectsReport } from '../components/reports/SubjectsReport';
 import { CustomReport } from '../components/reports/CustomReport';
 import { DefaultersReport } from '../components/reports/DefaultersReport';
+import { EXPORT_SLOT_ID } from '../components/reports/ExportButtons';
 
 const TABS: { id: ReportTab; label: string }[] = [
   { id: 'defaulters', label: 'Defaulters' },
@@ -15,9 +16,9 @@ export const Reports: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-pvpsit-border pb-4">
+      <div className="flex items-center justify-between gap-4 border-b border-pvpsit-border pb-4">
         <h1 className="text-2xl font-bold text-pvpsit-blue">Reports</h1>
-        <p className="text-xs text-slate-500 mt-1">See who is short on attendance, or look at one subject or a date range.</p>
+        <div id={EXPORT_SLOT_ID} className="flex justify-end" />
       </div>
 
       <div className="flex border-b border-pvpsit-border bg-white rounded-t-xl overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap p-1.5 space-x-1" role="tablist">

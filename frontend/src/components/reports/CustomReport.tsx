@@ -69,12 +69,7 @@ export const CustomReport: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-xs text-slate-500">
-          Workshops, trainings, SDPs and other custom sessions. These are kept separate from regular classes.
-        </p>
-        <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
-      </div>
+      <ExportButtons build={buildExport} chartsRootRef={chartsRef} />
 
       <FilterBar>
         <PeriodControls
